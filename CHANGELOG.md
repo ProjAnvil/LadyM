@@ -6,6 +6,37 @@ All notable changes to LadyM are documented in this file. The structure follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-08
+
+A maintenance patch: LadyM moves from langchain-golang v0.7.0 to v0.16.0. The
+memory engine, storage layout, configuration keys and the HTTP, MCP, CLI and
+SDK surfaces are unchanged.
+
+### Changed
+
+- Upgrade langchain-golang v0.7.0 -> v0.16.0 (v0.14.4, v0.15.0 and v0.16.0).
+- With `llm.provider = "openai"`, Chat Completions requests send
+  `max_completion_tokens` instead of the deprecated `max_tokens` whenever a
+  token cap is configured (`llm.max_tokens` > 0; the default is 1024).
+- `claude-fable-5*`, `claude-sonnet-5-5*` and `claude-mythos-5-2*` models reject
+  a non-default `llm.temperature` before the request is sent. The default is
+  0.2; these models need `llm.temperature = 1`.
+- The LangGraph tools validate the model's arguments against their published
+  schema before running. A missing required field or an unknown field returns an
+  error to the model.
+
+### Fixed
+
+- LangGraph `recall_memory` and `search_code` publish `top_k` as optional,
+  matching the implementation, which applies the default `top_k` when the model
+  omits it. The published schema marked it required, so under the new argument
+  validation a call without `top_k` failed with
+  `invalid tool arguments: missing required field "top_k"`.
+
+Read the [full release notes](docs/releases/v0.10.1.md) for the compatibility
+notes on OpenAI-compatible backends and hosts that use langchain-golang
+directly.
+
 ## [0.10.0] - 2026-11-09
 
 The `v0.9.0` tag was reserved during release validation but was not published as
@@ -66,6 +97,7 @@ the rollback-window write freeze and downgrade limitations.
 
 Earlier release history is available in [GitHub Releases].
 
-[Unreleased]: https://github.com/ProjAnvil/LadyM/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/ProjAnvil/LadyM/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/ProjAnvil/LadyM/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ProjAnvil/LadyM/compare/v0.8.4...v0.10.0
 [GitHub Releases]: https://github.com/ProjAnvil/LadyM/releases

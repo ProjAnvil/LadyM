@@ -31,6 +31,10 @@ reversible embedding migration are now available. Read the
 [release notes](docs/releases/v0.10.0.md) and [changelog](CHANGELOG.md), especially
 the legacy-vector adoption, custom Store interface and rollback guidance.
 
+The current patch release is 0.10.1: a langchain-golang dependency update with no
+engine changes. See the [0.10.1 release notes](docs/releases/v0.10.1.md), including
+the `max_completion_tokens` note for OpenAI-compatible backends.
+
 ### Trusted-memory foundation (R1)
 
 Shipped: scoped eligible search with lazy cross-connection SQLite index refresh,
