@@ -9,7 +9,7 @@ require (
 	github.com/odvcencio/gotreesitter v0.52.0
 	github.com/pgvector/pgvector-go v0.4.1
 	github.com/pgvector/pgvector-go/pgx v0.4.1
-	github.com/projanvil/langchain-golang v0.15.0
+	github.com/projanvil/langchain-golang v0.16.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/prometheus/client_model v0.6.3
 	github.com/spf13/cobra v1.10.2

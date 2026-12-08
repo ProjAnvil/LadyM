@@ -35,7 +35,7 @@ func CreateTools(eng *engine.Engine, workspace string, defaultTopK int) ([]lctoo
 
 	type recallArgs struct {
 		Query string `json:"query"`
-		TopK  int    `json:"top_k,omitzero"`
+		TopK  int    `json:"top_k,omitempty"`
 	}
 	type rememberArgs struct {
 		Content string   `json:"content"`
