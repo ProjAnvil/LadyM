@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/engine"
 	"github.com/ProjAnvil/LadyM/observability"
@@ -114,27 +113,11 @@ func TestTruncateStr(t *testing.T) {
 	}
 }
 
-func TestWriteIndexReportSkippedUnchanged(t *testing.T) {
-	report := &code.IndexReport{FilesSeen: 4, FilesIndexed: 1, FilesSkippedUnchanged: 3}
-	var buf bytes.Buffer
-	writeIndexReport(&buf, report)
-	out := buf.String()
-	if !strings.Contains(out, "indexed 1/4 files") {
-		t.Errorf("output missing summary line:\n%s", out)
-	}
-	if !strings.Contains(out, "skipped unchanged: 3") {
-		t.Errorf("output missing skipped-unchanged line:\n%s", out)
-	}
-	if strings.Contains(out, "errors:") {
-		t.Errorf("output should not mention errors when there are none:\n%s", out)
-	}
-}
-
 // ---- root / config / engine wiring ----
 
 func TestNewRootCmdRegistersSubcommands(t *testing.T) {
 	root := newRootCmd()
-	want := []string{"remember", "record", "recall", "recall-ops", "index", "consolidate",
+	want := []string{"remember", "record", "recall", "recall-ops", "consolidate",
 		"stats", "forget", "link", "serve", "worker", "config"}
 	for _, name := range want {
 		if _, _, err := root.Find([]string{name}); err != nil {
@@ -443,19 +426,6 @@ func TestRecallCmdNoMatch(t *testing.T) {
 	}
 }
 
-func TestRecallCmdCodeOnly(t *testing.T) {
-	db := isolateEnv(t)
-	setGlobalConfigPath(t, "")
-	// Nothing indexed — the code-only path still runs and reports no matches.
-	out, err := runCmd(t, recallCmd(), "--db", db, "--code", "func main")
-	if err != nil {
-		t.Fatalf("recall --code: %v", err)
-	}
-	if !strings.Contains(out, "no memories matched") {
-		t.Errorf("output missing 'no memories matched':\n%s", out)
-	}
-}
-
 func TestRecallCmdEngineError(t *testing.T) {
 	isolateEnv(t)
 	setGlobalConfigPath(t, filepath.Join(t.TempDir(), "nope.toml"))
@@ -464,40 +434,6 @@ func TestRecallCmdEngineError(t *testing.T) {
 	}
 	if _, err := runCmd(t, recallCmd()); err == nil {
 		t.Error("expected error for missing arg")
-	}
-}
-
-func TestIndexCmd(t *testing.T) {
-	db := isolateEnv(t)
-	setGlobalConfigPath(t, "")
-	root := t.TempDir()
-	src := "package sample\n\n// Add sums two ints.\nfunc Add(a, b int) int { return a + b }\n"
-	if err := os.WriteFile(filepath.Join(root, "sample.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := runCmd(t, indexCmd(), "--db", db, root)
-	if err != nil {
-		t.Fatalf("index: %v", err)
-	}
-	if !strings.Contains(out, "indexed 1/1 files") {
-		t.Errorf("output missing index summary:\n%s", out)
-	}
-	// --force / --languages flags parse and run.
-	if _, err := runCmd(t, indexCmd(), "--db", db, "--force", "--languages", " go ,python", root); err != nil {
-		t.Fatalf("index --force --languages: %v", err)
-	}
-}
-
-func TestIndexCmdEngineError(t *testing.T) {
-	isolateEnv(t)
-	setGlobalConfigPath(t, filepath.Join(t.TempDir(), "nope.toml"))
-	if _, err := runCmd(t, indexCmd(), t.TempDir()); err == nil {
-		t.Error("expected error for bad config")
-	}
-	// A db path that is a directory fails inside engine.New.
-	setGlobalConfigPath(t, "")
-	if _, err := runCmd(t, indexCmd(), "--db", t.TempDir(), t.TempDir()); err == nil {
-		t.Error("expected error for db path that is a directory")
 	}
 }
 

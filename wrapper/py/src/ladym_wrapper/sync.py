@@ -87,12 +87,6 @@ class LadymClient:
     def record_event(self, agent: str, action: str, **kwargs: Any) -> Any:
         return self._run(self._async.record_event(agent, action, **kwargs))
 
-    def search_code(self, query: str, **kwargs: Any) -> Any:
-        return self._run(self._async.search_code(query, **kwargs))
-
-    def index_code(self, root: str, **kwargs: Any) -> Any:
-        return self._run(self._async.index_code(root, **kwargs))
-
     def consolidate(self, **kwargs: Any) -> Any:
         return self._run(self._async.consolidate(**kwargs))
 

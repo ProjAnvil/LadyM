@@ -21,8 +21,6 @@ func TestEndpointMalformedJSON(t *testing.T) {
 	}{
 		{"remember", "/api/remember", `{"content":`},
 		{"record_event", "/api/record_event", `{"agent":`},
-		{"search_code", "/api/search_code", `{"query":`},
-		{"index_code", "/api/index_code", `{"root":`},
 		{"link", "/api/link", `{"src":`},
 		{"forget", "/api/forget", `{"memory_id":`},
 		{"cjk_dict_download", "/api/cjk_dict/download", `{"dict":`},

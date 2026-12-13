@@ -2,8 +2,8 @@
 
 // Tests for the data commands' local-store failure paths: writes against a
 // read-only db file surface the sqlite error instead of succeeding silently,
-// a memories table missing a column fails `stats`, an already-held index lock
-// fails `index` fast, and `serve --http` reports an un-openable db.
+// a memories table missing a column fails `stats`, and `serve --http` reports
+// a db it cannot open.
 
 package cli
 
@@ -106,29 +106,6 @@ func TestStatsCmd_MemoriesTableMissingColumn_Fails(t *testing.T) {
 	if _, err := runCmd(t, statsCmd(), "--db", db); err == nil ||
 		!strings.Contains(err.Error(), "access_count") {
 		t.Errorf("stats with narrowed memories table: err = %v, want 'no such column: access_count'", err)
-	}
-}
-
-// A second engine holding the index lock makes `index` fail fast with the
-// IndexInProgress error instead of interleaving writes.
-func TestIndexCmd_IndexLockHeld_Fails(t *testing.T) {
-	db := isolateEnv(t)
-	setGlobalConfigPath(t, "")
-
-	holder, err := newEngine(db, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer holder.Close()
-	release, err := holder.Store.TryAcquireIndexLock()
-	if err != nil {
-		t.Fatalf("holder acquire index lock: %v", err)
-	}
-	defer release()
-
-	if _, err := runCmd(t, indexCmd(), "--db", db, t.TempDir()); err == nil ||
-		!strings.Contains(err.Error(), "indexing is already running") {
-		t.Errorf("index with held lock: err = %v, want IndexInProgressError", err)
 	}
 }
 

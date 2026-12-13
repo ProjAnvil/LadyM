@@ -67,18 +67,12 @@ def test_recall_parsing():
     }
     c, ft = make_client((200, payload))
     resp = c.recall("tea", top_k=5, workspace="ws1")
-    assert ft.calls[0]["body"] == {"query": "tea", "top_k": 5, "workspace": "ws1", "code_only": False}
+    assert ft.calls[0]["body"] == {"query": "tea", "top_k": 5, "workspace": "ws1"}
     assert resp.tier_reached == 2 and resp.reflected_sufficient and resp.elapsed_ms == 3.2
     assert len(resp.results) == 1
     r = resp.results[0]
     assert r.score == 0.9 and r.via == ["vector"]
     assert r.memory.content == "alice likes green tea" and r.memory.tags == ["pref"]
-
-
-def test_recall_code_only():
-    c, ft = make_client((200, {"results": []}))
-    c.recall("main func", code_only=True)
-    assert ft.calls[0]["body"]["code_only"] is True
 
 
 def test_recall_rejects_mcp_only_knobs():
@@ -109,7 +103,7 @@ def test_consolidate():
 
 def test_stats():
     payload = {"total_memories": 7, "by_layer": {"semantic": 7}, "by_type": {"fact": 7},
-               "edges": 2, "code_symbols": 0, "workspaces": ["ws1"], "db_path": "/tmp/x.db",
+               "edges": 2, "workspaces": ["ws1"], "db_path": "/tmp/x.db",
                "avg_tokens_per_memory": 4.5}
     c, _ = make_client((200, payload))
     st = c.stats("ws1")

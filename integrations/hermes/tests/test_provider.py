@@ -74,7 +74,7 @@ class FakeClient:
     def calls_named(self, method):
         return [kw for m, kw in self.calls if m == method]
 
-    def recall(self, query, top_k=None, workspace=None, code_only=None):
+    def recall(self, query, top_k=None, workspace=None):
         self._record("recall", query=query, top_k=top_k, workspace=workspace)
         self.recall_event.set()
         if self.recall_error:
@@ -95,14 +95,6 @@ class FakeClient:
             time.sleep(self.record_event_delay)
         self.record_event_event.set()
         return {"id": "evt-1"}
-
-    def search_code(self, query, top_k=None, workspace=None):
-        self._record("search_code", query=query, top_k=top_k, workspace=workspace)
-        return {"results": []}
-
-    def index_code(self, root, force=None, languages=None, workspace=None):
-        self._record("index_code", root=root, force=force, workspace=workspace)
-        return {"files_indexed": 3}
 
     def consolidate(self, workspace=None):
         self._record("consolidate", workspace=workspace)
@@ -373,8 +365,7 @@ def test_tool_schemas_openai_format(tmp_path):
     schemas = provider.get_tool_schemas()
     names = {s["name"] for s in schemas}
     assert names == {
-        "ladym_recall", "ladym_remember", "ladym_record_event",
-        "ladym_search_code", "ladym_index_code", "ladym_forget",
+        "ladym_recall", "ladym_remember", "ladym_record_event", "ladym_forget",
     }
     for s in schemas:
         assert s["description"]
@@ -406,14 +397,6 @@ def test_handle_tool_call_record_event(tmp_path):
     assert out["id"] == "evt-1"
 
 
-def test_handle_tool_call_search_and_index(tmp_path):
-    provider, client = make_provider(tmp_path)
-    assert json.loads(provider.handle_tool_call("ladym_search_code", {"query": "foo"})) == {"results": []}
-    out = json.loads(provider.handle_tool_call("ladym_index_code", {"root": "/repo", "force": True}))
-    assert out["files_indexed"] == 3
-    assert client.calls_named("index_code")[0]["force"] is True
-
-
 def test_handle_tool_call_forget(tmp_path):
     provider, client = make_provider(tmp_path)
     out = json.loads(provider.handle_tool_call("ladym_forget", {"memory_id": "m9"}))
@@ -423,6 +406,10 @@ def test_handle_tool_call_forget(tmp_path):
 def test_handle_tool_call_unknown_tool(tmp_path):
     provider, _ = make_provider(tmp_path)
     out = json.loads(provider.handle_tool_call("ladym_nope", {}))
+    assert "error" in out
+    # search_code/index_code were removed from the server (LadyM#1); the
+    # provider must not dispatch them either.
+    out = json.loads(provider.handle_tool_call("ladym_search_code", {"query": "x"}))
     assert "error" in out
 
 

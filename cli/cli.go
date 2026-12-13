@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/ProjAnvil/LadyM/api"
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/engine"
 	"github.com/ProjAnvil/LadyM/mcp"
@@ -46,7 +45,7 @@ func Execute() {
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "ladym",
-		Short:         "LadyM — brain-inspired memory for LLM agents & codebase RAG.",
+		Short:         "LadyM — brain-inspired memory for LLM agents.",
 		Version:       storage.Edition,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -56,7 +55,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(
 		initCmd(),
-		rememberCmd(), recordCmd(), recallCmd(), recallOpsCmd(), indexCmd(), consolidateCmd(),
+		rememberCmd(), recordCmd(), recallCmd(), recallOpsCmd(), consolidateCmd(),
 		statsCmd(), forgetCmd(), linkCmd(), userCmd(), serveCmd(), workerCmd(), configCmd(),
 		hookCmd(), doctorCmd(),
 		evidenceCmd(), claimCmd(),
@@ -213,7 +212,7 @@ func recordCmd() *cobra.Command {
 func recallCmd() *cobra.Command {
 	var db, workspace, server, user, password string
 	var topK int
-	var codeOnly, jsonOut bool
+	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "recall <query>",
 		Short: "Recall memories matching the query.",
@@ -225,7 +224,7 @@ func recallCmd() *cobra.Command {
 			var resp *schema.RecallResponse
 			var err error
 			if server != "" {
-				resp, err = newRemoteClient(server, resolveRemoteAuth(user, password)).recall(args[0], topK, codeOnly, workspace)
+				resp, err = newRemoteClient(server, resolveRemoteAuth(user, password)).recall(args[0], topK, workspace)
 			} else {
 				var eng *engine.Engine
 				eng, err = newEngine(db, workspace)
@@ -233,11 +232,7 @@ func recallCmd() *cobra.Command {
 					return err
 				}
 				defer eng.Close()
-				if codeOnly {
-					resp, err = eng.SearchCode(args[0], topK, "")
-				} else {
-					resp, err = eng.Recall(args[0], "", topK, nil, nil, 0)
-				}
+				resp, err = eng.Recall(args[0], "", topK, nil, nil, 0)
 			}
 			if err != nil {
 				return err
@@ -248,7 +243,6 @@ func recallCmd() *cobra.Command {
 	addDBWS(cmd, &db, &workspace)
 	addRemoteFlags(cmd, &server, &user, &password)
 	cmd.Flags().IntVarP(&topK, "top-k", "n", 8, "Number of results")
-	cmd.Flags().BoolVar(&codeOnly, "code", false, "Restrict to code items.")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Emit JSON.")
 	return cmd
 }
@@ -272,39 +266,6 @@ func recallResultsJSON(results []*schema.RecallResult) []map[string]any {
 		})
 	}
 	return out
-}
-
-func indexCmd() *cobra.Command {
-	var db, workspace, languages string
-	var force bool
-	cmd := &cobra.Command{
-		Use:   "index <root>",
-		Short: "Index a codebase into L2 semantic memory.",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(c *cobra.Command, args []string) error {
-			eng, err := newEngine(db, workspace)
-			if err != nil {
-				return err
-			}
-			defer eng.Close()
-			var langs []string
-			if languages != "" {
-				for l := range strings.SplitSeq(languages, ",") {
-					langs = append(langs, strings.TrimSpace(l))
-				}
-			}
-			report, err := eng.IndexCode(args[0], force, "", langs)
-			if err != nil {
-				return err
-			}
-			writeIndexReport(os.Stdout, report)
-			return nil
-		},
-	}
-	addDBWS(cmd, &db, &workspace)
-	cmd.Flags().BoolVar(&force, "force", false, "Re-index even if unchanged.")
-	cmd.Flags().StringVar(&languages, "languages", "", "Comma-separated, e.g. python,go")
-	return cmd
 }
 
 func consolidateCmd() *cobra.Command {
@@ -677,25 +638,6 @@ func serveBanner(cfg *config.Config) string {
 	return fmt.Sprintf("LadyM MCP server starting (db=%s, ws=%s)\n", cfg.DBPath, cfg.Workspace)
 }
 
-// writeIndexReport prints the `index` summary; only the first 5 errors are
-// listed (mirrors Python's report.errors[:5]).
-func writeIndexReport(w io.Writer, report *code.IndexReport) {
-	fmt.Fprintf(w, "indexed %d/%d files (%d symbols, %d refs) in %.0fms\n",
-		report.FilesIndexed, report.FilesSeen, report.SymbolsWritten, report.RefsWritten, report.ElapsedMs)
-	if report.FilesSkippedUnchanged > 0 {
-		fmt.Fprintf(w, "  skipped unchanged: %d\n", report.FilesSkippedUnchanged)
-	}
-	if len(report.Errors) > 0 {
-		fmt.Fprintf(w, "  errors: %d\n", len(report.Errors))
-		for i, e := range report.Errors {
-			if i >= 5 {
-				break
-			}
-			fmt.Fprintf(w, "    %s\n", e)
-		}
-	}
-}
-
 // writeStats prints the `stats` output, including the by-layer breakdown and
 // "(none)" for empty workspaces (mirrors Python cli.py stats()). When
 // scopedWS is non-empty (CLI -w), the workspaces line lists only that
@@ -703,7 +645,7 @@ func writeIndexReport(w io.Writer, report *code.IndexReport) {
 func writeStats(w io.Writer, s *schema.Stats, scopedWS string) {
 	fmt.Fprintf(w, "LadyM stats  db=%s\n", s.DBPath)
 	fmt.Fprintf(w, "  total memories: %d\n", s.TotalMemories)
-	fmt.Fprintf(w, "  edges: %d    code symbols: %d\n", s.Edges, s.CodeSymbols)
+	fmt.Fprintf(w, "  edges: %d\n", s.Edges)
 	wsList := s.Workspaces
 	if scopedWS != "" {
 		wsList = []string{scopedWS}

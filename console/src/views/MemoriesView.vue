@@ -3,7 +3,7 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { apiFetch, auth } from '../api.js'
 
 const LAYERS = ['L0_working', 'L1_episodic', 'L2_semantic', 'L3_procedural', 'L5_mental', 'L6_predictive']
-const TYPES = ['note', 'event', 'fact', 'code_file', 'code_symbol', 'playbook', 'snippet', 'mental_model', 'forward_intent']
+const TYPES = ['note', 'event', 'fact', 'playbook', 'snippet', 'mental_model', 'forward_intent']
 const PAGE_SIZE = 50
 
 const filters = reactive({ workspace: '', layer: '', type: '' })

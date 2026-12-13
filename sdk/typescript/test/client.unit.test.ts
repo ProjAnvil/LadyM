@@ -83,17 +83,11 @@ test("recall parsing and defaults", async () => {
   };
   const { client, calls } = makeClient([200, payload]);
   const resp = await client.recall("tea", { topK: 5, workspace: "ws1" });
-  assert.deepEqual(calls[0].body, { query: "tea", top_k: 5, workspace: "ws1", code_only: false });
+  assert.deepEqual(calls[0].body, { query: "tea", top_k: 5, workspace: "ws1" });
   assert.equal(resp.tier_reached, 2);
   assert.equal(resp.results.length, 1);
   assert.equal(resp.results[0].memory.content, "alice likes green tea");
   assert.deepEqual(resp.results[0].via, ["vector"]);
-});
-
-test("recall code_only flag", async () => {
-  const { client, calls } = makeClient([200, { results: [] }]);
-  await client.recall("main func", { codeOnly: true });
-  assert.equal((calls[0].body as Record<string, unknown>).code_only, true);
 });
 
 test("record_event payload", async () => {
@@ -115,7 +109,7 @@ test("consolidate payload", async () => {
 
 test("stats parses wire shape", async () => {
   const payload = { total_memories: 7, by_layer: { L2_semantic: 7 }, by_type: { fact: 7 },
-    edges: 2, code_symbols: 0, workspaces: ["ws1"], db_path: "/tmp/x.db", avg_tokens_per_memory: 4.5 };
+    edges: 2, workspaces: ["ws1"], db_path: "/tmp/x.db", avg_tokens_per_memory: 4.5 };
   const { client } = makeClient([200, payload]);
   const st = await client.stats({ workspace: "ws1" });
   assert.equal(st.total_memories, 7);

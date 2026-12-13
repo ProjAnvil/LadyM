@@ -19,8 +19,8 @@ import sys
 import time
 
 TOOLS = [
-    "recall", "remember", "record_event", "search_code", "index_code",
-    "consolidate", "stats", "link", "forget",
+    "recall", "remember", "record_event", "consolidate", "stats", "link",
+    "forget",
 ]
 
 RECALL_PAYLOAD = {
@@ -70,10 +70,6 @@ def tool_payload(name, args):
         return {"id": "mem-new-1", "hash": "deadbeef"}, False
     if name == "record_event":
         return {"id": "evt-1", "layer": "L1", "type": "episode"}, False
-    if name == "search_code":
-        return {"results": [], "elapsed_ms": 0}, False
-    if name == "index_code":
-        return {"files_seen": 0, "files_indexed": 0}, False
     if name == "consolidate":
         return {"kept_episodes": 0, "promoted_to_semantic": 0}, False
     if name == "stats":

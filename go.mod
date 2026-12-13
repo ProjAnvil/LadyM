@@ -6,7 +6,6 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/go-ego/gse v1.0.2
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/odvcencio/gotreesitter v0.52.0
 	github.com/pgvector/pgvector-go v0.4.1
 	github.com/pgvector/pgvector-go/pgx v0.4.1
 	github.com/projanvil/langchain-golang v0.16.0

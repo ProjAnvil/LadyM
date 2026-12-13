@@ -19,16 +19,13 @@ func failPGDescendantWrite(t *testing.T, s *PostgresStore, id string) {
 }
 
 func TestRecursiveInvalidationRollback(t *testing.T) {
-	for _, mutation := range []string{"put", "patch", "delete", "batch", "file"} {
+	for _, mutation := range []string{"put", "patch", "delete", "batch", "purge"} {
 		t.Run(mutation, func(t *testing.T) {
 			runStoreBackends(t, func(t *testing.T, s Store) {
 				chain := invalidationChain(t, s)
 				root := chain[0]
 				root.Source = "file.go"
 				suitePutMemory(t, s, root, nil)
-				if err := s.PutCodeSymbol(&schema.CodeSymbol{MemoryID: root.ID, QualifiedName: "pkg.F", FilePath: "file.go"}); err != nil {
-					t.Fatal(err)
-				}
 				failDescendantWrite(t, s, chain[3].ID)
 				var err error
 				switch mutation {
@@ -44,8 +41,8 @@ func TestRecursiveInvalidationRollback(t *testing.T) {
 					changed := root.Clone()
 					changed.Metadata["superseded"] = true
 					err = s.ApplyMemoryBatch(MemoryBatch{Writes: []MemoryWrite{{Memory: changed}}, CloseEdgesFor: []string{root.ID}})
-				case "file":
-					err = s.DeleteCodeArtifactsByFile(root.Workspace, root.Source)
+				case "purge":
+					_, err = repurgeCodeIndex(t, s)
 				}
 				if err == nil {
 					t.Fatal("injected invalidation failure ignored")
@@ -58,10 +55,6 @@ func TestRecursiveInvalidationRollback(t *testing.T) {
 					if schema.ManagedRevisionKey(got) != "" && schema.ManagedRevision(got) != 1 {
 						t.Fatal("failed mutation advanced revision")
 					}
-				}
-				symbols, err := s.SymbolsForFile("file.go")
-				if err != nil || len(symbols) != 1 {
-					t.Fatal("failed deletion removed projection")
 				}
 			})
 		})
@@ -156,30 +149,22 @@ func TestRecursiveInvalidation(t *testing.T) {
 	})
 }
 
-func TestBulkIndexInvalidation(t *testing.T) {
-	for _, mutation := range []string{"patch", "delete", "type_source", "symbol", "file", "retire", "explicit"} {
+func TestBulkDeleteInvalidation(t *testing.T) {
+	for _, mutation := range []string{"patch", "delete", "purge", "retire", "explicit"} {
 		t.Run(mutation, func(t *testing.T) {
 			runStoreBackends(t, func(t *testing.T, s Store) {
 				chain := invalidationChain(t, s)
 				root := chain[0]
 				root.Source = "file.go"
 				suitePutMemory(t, s, root, nil)
-				sym := &schema.CodeSymbol{MemoryID: root.ID, QualifiedName: "pkg.F", FilePath: "file.go"}
-				if err := s.PutCodeSymbol(sym); err != nil {
-					t.Fatal(err)
-				}
 				var err error
 				switch mutation {
 				case "patch":
 					err = s.UpdateMemoryContent(root.ID, "edited", "", nil, nil, 0)
 				case "delete":
 					err = s.DeleteMemory(root.ID)
-				case "type_source":
-					err = s.DeleteMemoriesByTypeSource(string(root.Type), root.Source, root.Workspace)
-				case "symbol":
-					err = s.DeleteSymbolMemories(sym.QualifiedName, root.Workspace)
-				case "file":
-					err = s.DeleteCodeArtifactsByFile(root.Workspace, root.Source)
+				case "purge":
+					_, err = repurgeCodeIndex(t, s)
 				case "retire":
 					retired := root.Clone()
 					retired.Metadata["superseded"] = true

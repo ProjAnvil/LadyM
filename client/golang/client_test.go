@@ -471,7 +471,7 @@ func TestServerErrorAcrossMethods(t *testing.T) {
 
 	_, err := c.RememberWithSource(ctx, "content", "test", nil, "")
 	wantErr("RememberWithSource", err)
-	_, err = c.Recall(ctx, "q", RecallOptions{Workspace: "w", TopK: 3, CodeOnly: true})
+	_, err = c.Recall(ctx, "q", RecallOptions{Workspace: "w", TopK: 3})
 	wantErr("Recall", err)
 	_, err = c.RecordEvent(ctx, "a", "act", "obs", "out", nil, "w")
 	wantErr("RecordEvent", err)

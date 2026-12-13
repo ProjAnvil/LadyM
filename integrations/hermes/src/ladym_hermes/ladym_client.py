@@ -304,10 +304,9 @@ class LadymClient:
         return {k: v for k, v in kwargs.items() if v is not None}
 
     def recall(self, query: str, top_k: Optional[int] = None,
-               workspace: Optional[str] = None,
-               code_only: Optional[bool] = None) -> Any:
+               workspace: Optional[str] = None) -> Any:
         return self.call_tool("recall", self._args(
-            query=query, top_k=top_k, workspace=workspace, code_only=code_only))
+            query=query, top_k=top_k, workspace=workspace))
 
     def remember(self, content: str, tags: Optional[List[str]] = None,
                  source: Optional[str] = None,
@@ -323,17 +322,6 @@ class LadymClient:
         return self.call_tool("record_event", self._args(
             agent=agent, action=action, observation=observation,
             outcome=outcome, tags=tags, workspace=workspace))
-
-    def search_code(self, query: str, top_k: Optional[int] = None,
-                    workspace: Optional[str] = None) -> Any:
-        return self.call_tool("search_code", self._args(
-            query=query, top_k=top_k, workspace=workspace))
-
-    def index_code(self, root: str, force: Optional[bool] = None,
-                   languages: Optional[List[str]] = None,
-                   workspace: Optional[str] = None) -> Any:
-        return self.call_tool("index_code", self._args(
-            root=root, force=force, languages=languages, workspace=workspace))
 
     def consolidate(self, workspace: Optional[str] = None) -> Any:
         return self.call_tool("consolidate", self._args(workspace=workspace))

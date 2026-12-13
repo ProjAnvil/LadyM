@@ -151,7 +151,7 @@ func must(t *testing.T, err error) {
 
 func exactSource(t *testing.T, e *engine.Engine, ws, path, text string) *schema.Memory {
 	t.Helper()
-	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	m := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
 	m.Workspace, m.Content, m.Source = ws, text, path
 	m.Metadata["file_path"] = path
 	must(t, e.Store.PutMemory(m, nil))

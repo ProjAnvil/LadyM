@@ -13,9 +13,11 @@ package storage
 // lives in pg_gate_test.go so PG-only tests still run under -tags enterprise.
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ProjAnvil/LadyM/schema"
@@ -436,186 +438,6 @@ func TestSuiteEdgeCRUD(t *testing.T) {
 	})
 }
 
-func TestSuiteCodeSymbols(t *testing.T) {
-	runStoreBackends(t, func(t *testing.T, s Store) {
-		m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
-		suitePutMemory(t, s, m, nil)
-		m2 := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
-		suitePutMemory(t, s, m2, nil)
-
-		sym := &schema.CodeSymbol{
-			MemoryID: m.ID, FilePath: "pkg/a.go", SymbolKind: "function",
-			QualifiedName: "pkg.F", Signature: "func F()", Docstring: "doc",
-			LineStart: 10, LineEnd: 20, Language: "go",
-		}
-		if err := s.PutCodeSymbol(sym); err != nil {
-			t.Fatal(err)
-		}
-		// Upsert the same memory_id with a new line range.
-		sym.LineStart = 12
-		if err := s.PutCodeSymbol(sym); err != nil {
-			t.Fatal(err)
-		}
-		sym2 := &schema.CodeSymbol{
-			MemoryID: m2.ID, FilePath: "pkg/a.go", SymbolKind: "method",
-			QualifiedName: "pkg.G", LineStart: 1, LineEnd: 5, Language: "go",
-		}
-		if err := s.PutCodeSymbol(sym2); err != nil {
-			t.Fatal(err)
-		}
-
-		got, err := s.SymbolsForFile("pkg/a.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 2 {
-			t.Fatalf("SymbolsForFile = %d symbols, want 2", len(got))
-		}
-		// Ordered by line_start: G (1) before F (12).
-		if got[0].QualifiedName != "pkg.G" || got[1].QualifiedName != "pkg.F" {
-			t.Errorf("order = %q, %q", got[0].QualifiedName, got[1].QualifiedName)
-		}
-		if got[1].LineStart != 12 || got[1].Signature != "func F()" || got[1].Docstring != "doc" {
-			t.Errorf("roundtrip mismatch: %+v", got[1])
-		}
-		got, err = s.SymbolsForFile("nope.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 0 {
-			t.Errorf("SymbolsForFile(nope.go) = %v, want empty", got)
-		}
-
-		n, err := s.CountCodeSymbols()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n != 2 {
-			t.Errorf("CountCodeSymbols = %d, want 2", n)
-		}
-	})
-}
-
-func TestSuiteCodeRefs(t *testing.T) {
-	runStoreBackends(t, func(t *testing.T, s Store) {
-		refs := []*schema.CodeRef{
-			{SrcSymbol: "pkg.F", DstSymbol: "pkg.G", RefKind: "calls"},
-			{SrcSymbol: "pkg.H", DstSymbol: "pkg.F", RefKind: "imports"},
-		}
-		if err := s.PutCodeRefs(refs); err != nil {
-			t.Fatal(err)
-		}
-		// Empty batch is a no-op.
-		if err := s.PutCodeRefs(nil); err != nil {
-			t.Fatal(err)
-		}
-
-		out, err := s.RefsForSymbol("pkg.F", "out")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(out) != 1 || out[0].DstSymbol != "pkg.G" {
-			t.Errorf("out refs = %v", out)
-		}
-		in, err := s.RefsForSymbol("pkg.F", "in")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(in) != 1 || in[0].SrcSymbol != "pkg.H" {
-			t.Errorf("in refs = %v", in)
-		}
-		both, err := s.RefsForSymbol("pkg.F", "both")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(both) != 2 {
-			t.Errorf("both refs = %v, want 2", both)
-		}
-		none, err := s.RefsForSymbol("pkg.F", "sideways")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(none) != 0 {
-			t.Errorf("unknown direction = %v, want empty", none)
-		}
-	})
-}
-
-// TestSuiteDeleteMemories covers the two bulk deletes the code indexer
-// re-index write path needs.
-func TestSuiteDeleteMemories(t *testing.T) {
-	runStoreBackends(t, func(t *testing.T, s Store) {
-		target := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
-		target.Source = "codeindex"
-		target.Workspace = "ws"
-		suitePutMemory(t, s, target, nil)
-		otherWs := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
-		otherWs.Source = "codeindex"
-		otherWs.Workspace = "other"
-		suitePutMemory(t, s, otherWs, nil)
-		if err := s.PutCodeSymbol(&schema.CodeSymbol{
-			MemoryID: target.ID, FilePath: "f.go", SymbolKind: "function",
-			QualifiedName: "pkg.F", LineStart: 1, LineEnd: 2, Language: "go",
-		}); err != nil {
-			t.Fatal(err)
-		}
-
-		// DeleteMemoriesByTypeSource is scoped to type+source+workspace.
-		if err := s.DeleteMemoriesByTypeSource(string(schema.TypeCodeSymbol), "codeindex", "other"); err != nil {
-			t.Fatal(err)
-		}
-		if got, _ := s.GetMemory(otherWs.ID); got != nil {
-			t.Error("DeleteMemoriesByTypeSource should remove the other-workspace row")
-		}
-		if got, _ := s.GetMemory(target.ID); got == nil {
-			t.Error("DeleteMemoriesByTypeSource must not touch other workspaces")
-		}
-
-		// DeleteSymbolMemories removes via the code_symbols projection.
-		if err := s.DeleteSymbolMemories("pkg.F", "ws"); err != nil {
-			t.Fatal(err)
-		}
-		if got, _ := s.GetMemory(target.ID); got != nil {
-			t.Error("DeleteSymbolMemories should remove the projected memory")
-		}
-	})
-}
-
-func TestSuiteIndexState(t *testing.T) {
-	runStoreBackends(t, func(t *testing.T, s Store) {
-		h, err := s.GetIndexedHash("a.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h != "" {
-			t.Errorf("GetIndexedHash(a.go) = %q, want \"\"", h)
-		}
-
-		if err := s.SetIndexed("a.go", "hash1", 100); err != nil {
-			t.Fatal(err)
-		}
-		h, err = s.GetIndexedHash("a.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h != "hash1" {
-			t.Errorf("GetIndexedHash = %q, want hash1", h)
-		}
-
-		// Upsert; now==0 uses schema.Now().
-		if err := s.SetIndexed("a.go", "hash2", 0); err != nil {
-			t.Fatal(err)
-		}
-		h, err = s.GetIndexedHash("a.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h != "hash2" {
-			t.Errorf("GetIndexedHash after upsert = %q, want hash2", h)
-		}
-	})
-}
-
 func TestSuiteWorkspacesAndMeta(t *testing.T) {
 	runStoreBackends(t, func(t *testing.T, s Store) {
 		ws, err := s.Workspaces()
@@ -863,27 +685,6 @@ func TestSuiteUpdateMemoryContent(t *testing.T) {
 	})
 }
 
-// TestSuiteIndexLockConflict pins the cross-process index-lock contract: a
-// second acquire fails fast with ErrIndexLockHeld, and the lock can be taken
-// again after release. On the PG backend this exercises the advisory lock.
-func TestSuiteIndexLockConflict(t *testing.T) {
-	runStoreBackends(t, func(t *testing.T, s Store) {
-		release, err := s.TryAcquireIndexLock()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.TryAcquireIndexLock(); !errors.Is(err, ErrIndexLockHeld) {
-			t.Errorf("second acquire err = %v, want ErrIndexLockHeld", err)
-		}
-		release()
-		release2, err := s.TryAcquireIndexLock()
-		if err != nil {
-			t.Fatalf("acquire after release: %v", err)
-		}
-		release2()
-	})
-}
-
 // TestSuiteWorkerLockConflict pins the same fail-fast contract for the
 // System2 worker-cycle lock (PG leg exercises workerLockAdvisoryKey).
 func TestSuiteWorkerLockConflict(t *testing.T) {
@@ -902,4 +703,200 @@ func TestSuiteWorkerLockConflict(t *testing.T) {
 		}
 		release2()
 	})
+}
+
+func suiteHasHit(hits []SearchHit, id string) bool {
+	return slices.ContainsFunc(hits, func(h SearchHit) bool { return h.ID == id })
+}
+
+// TestSuiteRetireCodeIndex pins the one-time purge of the removed code
+// indexer's memories: only the two code types go, edges go with them, a
+// memory that cited one as evidence is marked stale by the usual rule,
+// everything else is untouched, and nothing is left dangling.
+func TestSuiteRetireCodeIndex(t *testing.T) {
+	runStoreBackends(t, func(t *testing.T, s Store) {
+		// A database that never held code memories only gets the marker.
+		if marked, err := s.GetMeta(codeIndexRetiredKey); err != nil || marked != "0" {
+			t.Fatalf("fresh marker = %q, %v; want %q", marked, err, "0")
+		}
+
+		vec := []float32{1, 0, 0, 0, 0, 0, 0, 0}
+		symbol := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+		file := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeFile)
+		fact := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
+		claim := schema.NewMemory(schema.LayerSemantic, schema.TypeClaim)
+		claim.Metadata["source_episode"] = symbol.ID
+		claim.Metadata["claim_revision"] = int64(1)
+		for _, m := range []*schema.Memory{symbol, file, fact, claim} {
+			suitePutMemory(t, s, m, vec)
+		}
+		for _, e := range []*schema.Edge{
+			schema.NewEdge(symbol.ID, "calls", file.ID),
+			schema.NewEdge(fact.ID, "related_to", symbol.ID),
+		} {
+			if err := s.PutEdge(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if hits := s.VectorSearch(vec, 10); !suiteHasHit(hits, symbol.ID) {
+			t.Fatalf("symbol not searchable before the purge: %v", hits)
+		}
+
+		if n, err := repurgeCodeIndex(t, s); err != nil || n != 2 {
+			t.Fatalf("purge deleted %d, %v; want 2", n, err)
+		}
+		for _, id := range []string{symbol.ID, file.ID} {
+			if got, _ := s.GetMemory(id); got != nil {
+				t.Errorf("code memory %s survived the purge", id)
+			}
+		}
+		got, err := s.GetMemory(fact.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, _ := json.Marshal(fact); string(want) != string(mustJSONBytes(t, got)) {
+			t.Errorf("unrelated memory changed:\n got %s\nwant %s", mustJSONBytes(t, got), want)
+		}
+		got, err = s.GetMemory(claim.ID)
+		if err != nil || got.MetaString("knowledge_status") != "stale" || !got.MetaBool("evidence_missing") {
+			t.Fatalf("claim citing a purged memory = %+v, %v; want stale with evidence_missing", got, err)
+		}
+		if edges, err := s.Neighbors(fact.ID, ""); err != nil || len(edges) != 0 {
+			t.Errorf("edges touching fact after purge = %v, %v; want none", edges, err)
+		}
+		if n, err := s.SweepDanglingEdges(); err != nil || n != 0 {
+			t.Errorf("SweepDanglingEdges after purge = %d, %v; want 0", n, err)
+		}
+		if hits := s.VectorSearch(vec, 10); suiteHasHit(hits, symbol.ID) || suiteHasHit(hits, file.ID) {
+			t.Errorf("purged memories still searchable: %v", hits)
+		}
+		if marked, err := s.GetMeta(codeIndexRetiredKey); err != nil || marked != "2" {
+			t.Errorf("marker = %q, %v; want %q", marked, err, "2")
+		}
+	})
+}
+
+func mustJSONBytes(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// TestSuiteRetireCodeIndexFailureLeavesMarkerUnset: a failed purge marks
+// nothing, so the next open runs it again.
+func TestSuiteRetireCodeIndexFailureLeavesMarkerUnset(t *testing.T) {
+	runStoreBackends(t, func(t *testing.T, s Store) {
+		chain := invalidationChain(t, s)
+		failDescendantWrite(t, s, chain[3].ID)
+		if _, err := repurgeCodeIndex(t, s); err == nil {
+			t.Fatal("injected invalidation failure ignored")
+		}
+		if got, _ := s.GetMemory(chain[0].ID); got == nil {
+			t.Fatal("failed purge removed the code memory")
+		}
+		if marked, err := s.GetMeta(codeIndexRetiredKey); err != nil || marked != "" {
+			t.Fatalf("marker = %q, %v after a failed purge; want unset", marked, err)
+		}
+	})
+}
+
+// TestNewStorePurgesCodeIndexOnce covers the constructor path on SQLite:
+// opening a database that still holds the removed indexer's rows purges them
+// once — the memories, their vectors and the code_symbols rows that cascade
+// with them — while code_refs and index_state are left as they are, and
+// later opens leave the store alone.
+func TestNewStorePurgesCodeIndexOnce(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	s, err := NewStore(dbPath, suiteDim, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	vec := []float32{1, 0, 0, 0, 0, 0, 0, 0}
+	symbol := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	keep := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
+	for _, m := range []*schema.Memory{symbol, keep} {
+		suitePutMemory(t, s, m, vec)
+	}
+	// Stand in for a database written by an older build: the three indexer
+	// tables it created, populated, and no purge marker.
+	for _, stmt := range []string{
+		`CREATE TABLE code_symbols (
+			memory_id TEXT PRIMARY KEY, file_path TEXT NOT NULL, symbol_kind TEXT NOT NULL,
+			qualified_name TEXT NOT NULL, signature TEXT NOT NULL DEFAULT '', docstring TEXT NOT NULL DEFAULT '',
+			line_start INTEGER NOT NULL DEFAULT 0, line_end INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT '',
+			FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE)`,
+		`CREATE TABLE code_refs (src_symbol TEXT NOT NULL, dst_symbol TEXT NOT NULL, ref_kind TEXT NOT NULL DEFAULT 'calls')`,
+		`CREATE TABLE index_state (file_path TEXT PRIMARY KEY, body_hash TEXT NOT NULL, indexed_at REAL NOT NULL)`,
+	} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, stmt := range []string{
+		"INSERT INTO code_symbols (memory_id, file_path, symbol_kind, qualified_name) VALUES ('" + symbol.ID + "', 'svc.py', 'function', 'pkg.F')",
+		"INSERT INTO code_refs VALUES ('pkg.F', 'pkg.G', 'calls')",
+		"INSERT INTO index_state VALUES ('svc.py', 'hash', 1)",
+	} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec("DELETE FROM meta WHERE key=?", codeIndexRetiredKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2, err := NewStore(dbPath, suiteDim, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s2.Close() })
+	if got, _ := s2.GetMemory(symbol.ID); got != nil {
+		t.Error("reopen did not purge the code memory")
+	}
+	if got, err := s2.GetMemory(keep.ID); err != nil || got == nil {
+		t.Fatalf("purge removed an unrelated memory: %+v %v", got, err)
+	}
+	if marked, err := s2.GetMeta(codeIndexRetiredKey); err != nil || marked != "1" {
+		t.Errorf("marker = %q, %v; want %q", marked, err, "1")
+	}
+	var n int
+	if err := s2.db.QueryRow("SELECT COUNT(*) FROM code_symbols").Scan(&n); err != nil || n != 0 {
+		t.Errorf("code_symbols rows = %d, %v; want 0 (cascade)", n, err)
+	}
+	for _, table := range []string{"code_refs", "index_state"} {
+		if err := s2.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s rows = %d, %v; want 1 (left as is)", table, n, err)
+		}
+	}
+	if n, err := s2.SweepDanglingEdges(); err != nil || n != 0 {
+		t.Errorf("SweepDanglingEdges after purge = %d, %v; want 0", n, err)
+	}
+	// The index is still cold while the purge runs; the first search warms
+	// it from the rows that survived the purge.
+	if hits := s2.VectorSearch(vec, 10); len(hits) != 1 || hits[0].ID != keep.ID {
+		t.Errorf("VectorSearch hits = %v, want only the surviving memory", hits)
+	}
+
+	// Later opens do not purge again, not even for memories of the legacy
+	// types written after the purge.
+	late := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	suitePutMemory(t, s2, late, nil)
+	if err := s2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s3, err := NewStore(dbPath, suiteDim, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s3.Close() })
+	if got, _ := s3.GetMemory(late.ID); got == nil {
+		t.Error("second open purged again")
+	}
 }

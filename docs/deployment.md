@@ -68,8 +68,12 @@ docker-compose 拓扑、配置参考与运维基线。个人版 / 企业版的�
   写冲突)。参考拓扑默认仍只跑 1 个 worker,多副本自行加 `deploy.replicas` 或
   复制 service 即可。
 - **pg**:唯一的持久层。三层拓扑里**不映射宿主端口**,只经内部 network 被
-  ladym 服务访问。schema(memories / edges / code_symbols / …)与
+  ladym 服务访问。schema(memories / edges / …)与
   `CREATE EXTENSION IF NOT EXISTS vector` 由服务启动时自动建立,无需手工迁移。
+- **从带代码索引器的旧版本升级**:服务首次打开数据库时会一次性删除旧的
+  `code_symbol` / `code_file` 记忆,并在日志里打印
+  `[ladym.storage] removed code-index memories: N`。旧表 `code_symbols` / `code_refs` /
+  `index_state` 保留不动,无需手工清理。多副本同时启动时只会有一个副本执行删除。
 
 ## 2. 配置参考
 

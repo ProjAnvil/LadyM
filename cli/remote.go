@@ -123,11 +123,10 @@ func (c *remoteClient) recordEvent(agent, action, observation, outcome string, t
 	})
 }
 
-// recall hits /api/recall (code_only=true covers the local --code path, which
-// the server maps to SearchCode).
-func (c *remoteClient) recall(query string, topK int, codeOnly bool, workspace string) (*schema.RecallResponse, error) {
+// recall hits /api/recall.
+func (c *remoteClient) recall(query string, topK int, workspace string) (*schema.RecallResponse, error) {
 	return callRemote(c, remoteDefaultTimeout, func(ctx context.Context) (*schema.RecallResponse, error) {
-		return c.sdk.Recall(ctx, query, client.RecallOptions{Workspace: workspace, TopK: topK, CodeOnly: codeOnly})
+		return c.sdk.Recall(ctx, query, client.RecallOptions{Workspace: workspace, TopK: topK})
 	})
 }
 

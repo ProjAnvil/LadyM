@@ -212,7 +212,6 @@ class Stats:
     by_layer: dict = field(default_factory=dict)
     by_type: dict = field(default_factory=dict)
     edges: int = 0
-    code_symbols: int = 0
     workspaces: list = field(default_factory=list)
     db_path: str = ""
     avg_tokens_per_memory: float = 0.0
@@ -469,13 +468,11 @@ class Client:
         query: str,
         top_k: int = 0,
         workspace: Optional[str] = None,
-        code_only: bool = False,
         layers: Optional[list] = None,
         types: Optional[list] = None,
         min_similarity: float = 0.0,
     ) -> RecallResponse:
-        """Query memories. top_k=0 lets the server default (8); code_only
-        restricts to code items.
+        """Query memories. top_k=0 lets the server default (8).
 
         layers/types/min_similarity are MCP-only knobs: the HTTP data-plane
         does not expose them, so passing any non-default value raises
@@ -484,7 +481,7 @@ class Client:
         if layers or types or min_similarity:
             raise ValueError("layers/types/min_similarity are not supported by the HTTP data-plane")
         out = self._do("POST", "/api/recall", body={
-            "query": query, "top_k": top_k, "workspace": workspace or "", "code_only": code_only,
+            "query": query, "top_k": top_k, "workspace": workspace or "",
         })
         results = [
             RecallResult(

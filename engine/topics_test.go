@@ -15,7 +15,7 @@ import (
 
 func topicSource(t *testing.T, e *Engine, ws, content string) *schema.Memory {
 	t.Helper()
-	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	m := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
 	m.Workspace, m.Content = ws, content
 	if err := e.Store.PutMemory(m, nil); err != nil {
 		t.Fatal(err)

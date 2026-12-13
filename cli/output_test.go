@@ -10,34 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/schema"
 )
-
-func TestWriteIndexReportPrintsFirstFiveErrors(t *testing.T) {
-	report := &code.IndexReport{
-		FilesSeen:    9,
-		FilesIndexed: 7,
-		Errors:       []string{"err0", "err1", "err2", "err3", "err4", "err5", "err6"},
-	}
-	var buf bytes.Buffer
-	writeIndexReport(&buf, report)
-	out := buf.String()
-	if !strings.Contains(out, "errors: 7") {
-		t.Errorf("output missing error count:\n%s", out)
-	}
-	for i := range 5 {
-		if !strings.Contains(out, "err"+string(rune('0'+i))) {
-			t.Errorf("output missing error #%d:\n%s", i, out)
-		}
-	}
-	for _, e := range []string{"err5", "err6"} {
-		if strings.Contains(out, e) {
-			t.Errorf("output should not contain %q (only first 5):\n%s", e, out)
-		}
-	}
-}
 
 // TestWriteStatsByLayerAndNoneWorkspaces mirrors Python cli.py stats():
 // workspaces prints "(none)" when empty, and a by-layer breakdown follows.
@@ -46,7 +21,6 @@ func TestWriteStatsByLayerAndNoneWorkspaces(t *testing.T) {
 		DBPath:        "/tmp/x.db",
 		TotalMemories: 6,
 		Edges:         1,
-		CodeSymbols:   2,
 		ByLayer:       map[string]int{"L2_semantic": 4, "L1_episodic": 2},
 	}
 	var buf bytes.Buffer

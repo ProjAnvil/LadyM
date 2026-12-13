@@ -7,7 +7,7 @@ import (
 	"github.com/ProjAnvil/LadyM/storage"
 )
 
-// SemanticMemory is L2 — consolidated facts and codebase analysis.
+// SemanticMemory is L2 — consolidated facts.
 type SemanticMemory struct {
 	Store     storage.Store
 	Embedder  storage.EmbeddingProvider
@@ -39,31 +39,6 @@ func (s *SemanticMemory) PutFact(content, summary string, tags []string, metadat
 	m.ContentHash = schema.ContentHash(content)
 
 	vec, err := s.Embedder.Embed(content)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.Store.PutMemory(m, vec); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-// PutCodeFile writes a whole-file summary as L2 code memory.
-func (s *SemanticMemory) PutCodeFile(filePath, summary, language string) (*schema.Memory, error) {
-	tags := []string{"code"}
-	if language != "" {
-		tags = append(tags, language)
-	}
-	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeFile)
-	m.Content = filePath + ": " + summary
-	m.Summary = truncate(summary, 120)
-	m.Tags = tags
-	m.Metadata = map[string]any{"file_path": filePath, "language": language}
-	m.Source = filePath
-	m.Workspace = s.Workspace
-	m.ContentHash = schema.ContentHash(filePath + "|" + summary)
-
-	vec, err := s.Embedder.Embed(m.Content)
 	if err != nil {
 		return nil, err
 	}

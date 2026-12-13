@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -142,40 +141,6 @@ func TestRecordEvent(t *testing.T) {
 	m := decodeBody(t, rec)
 	if m["id"] == nil || m["layer"] != "L1_episodic" {
 		t.Errorf("unexpected record_event response: %v", m)
-	}
-}
-
-func TestSearchCodeAndIndexCode(t *testing.T) {
-	root := t.TempDir()
-	src := `package main
-
-func QuixoticZeppelin() int { return 42 }
-
-func main() {}
-`
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	h := newTestHandler(t, nil)
-
-	body, _ := json.Marshal(map[string]any{"root": root})
-	rec := do(t, h, "/api/index_code", "", "", string(body))
-	if rec.Code != 200 {
-		t.Fatalf("index_code: %d %s", rec.Code, rec.Body.String())
-	}
-	m := decodeBody(t, rec)
-	if n, _ := m["files_indexed"].(float64); n < 1 {
-		t.Errorf("index_code files_indexed = %v, want >= 1", m["files_indexed"])
-	}
-
-	rec = do(t, h, "/api/search_code", "", "", `{"query": "QuixoticZeppelin"}`)
-	if rec.Code != 200 {
-		t.Fatalf("search_code: %d %s", rec.Code, rec.Body.String())
-	}
-	m = decodeBody(t, rec)
-	results, _ := m["results"].([]any)
-	if len(results) == 0 {
-		t.Errorf("search_code returned no results for indexed symbol: %v", m)
 	}
 }
 
@@ -455,8 +420,6 @@ func TestMissingRequiredField(t *testing.T) {
 		{"/api/recall", `{}`},
 		{"/api/remember", `{}`},
 		{"/api/record_event", `{"agent": "a"}`},
-		{"/api/search_code", `{}`},
-		{"/api/index_code", `{}`},
 		{"/api/link", `{"src": "x"}`},
 		{"/api/forget", `{}`},
 	} {

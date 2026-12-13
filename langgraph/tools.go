@@ -23,9 +23,10 @@ import (
 )
 
 // CreateTools builds LangChain tools backed by ladyM memory:
-// [recall_memory, remember_fact, search_code]. Each tool closes over the
-// given Engine; workspace overrides the engine's default workspace (empty
-// keeps the engine default). Mirrors Python's create_ladym_tools.
+// [recall_memory, remember_fact]. Each tool closes over the given Engine;
+// workspace overrides the engine's default workspace (empty keeps the engine
+// default). Mirrors Python's create_ladym_tools without its search_code tool:
+// the Go edition ships no code indexer.
 func CreateTools(eng *engine.Engine, workspace string, defaultTopK int) ([]lctools.Tool, error) {
 	if defaultTopK <= 0 {
 		defaultTopK = 8
@@ -43,7 +44,7 @@ func CreateTools(eng *engine.Engine, workspace string, defaultTopK int) ([]lctoo
 	}
 
 	recallMemory, err := lctools.FromFunc("recall_memory",
-		"Retrieve relevant long-term memories (facts, decisions, code, playbooks).\n\n"+
+		"Retrieve relevant long-term memories (facts, decisions, playbooks).\n\n"+
 			"Call BEFORE answering when prior context, past decisions, or how-to "+
 			"knowledge may be relevant. One line per hit, or \"(no hits)\".",
 		func(ctx context.Context, in recallArgs) (lctools.Result, error) {
@@ -88,31 +89,5 @@ func CreateTools(eng *engine.Engine, workspace string, defaultTopK int) ([]lctoo
 		return nil, err
 	}
 
-	searchCode, err := lctools.FromFunc("search_code",
-		"Search indexed source symbols/files. Use for 'how does X work in the "+
-			"codebase' against previously index_code-indexed source.",
-		func(ctx context.Context, in recallArgs) (lctools.Result, error) {
-			topK := in.TopK
-			if topK <= 0 {
-				topK = defaultTopK
-			}
-			resp, err := eng.SearchCode(in.Query, topK, ws)
-			if err != nil {
-				return lctools.Result{}, err
-			}
-			if len(resp.Results) == 0 {
-				return lctools.Result{Content: "(no hits)"}, nil
-			}
-			lines := make([]string, 0, len(resp.Results))
-			for _, r := range resp.Results {
-				qn, _ := r.Memory.Metadata["qualified_name"].(string)
-				lines = append(lines, fmt.Sprintf("%s :: %s", r.Memory.Summary, qn))
-			}
-			return lctools.Result{Content: strings.Join(lines, "\n")}, nil
-		})
-	if err != nil {
-		return nil, err
-	}
-
-	return []lctools.Tool{recallMemory, rememberFact, searchCode}, nil
+	return []lctools.Tool{recallMemory, rememberFact}, nil
 }

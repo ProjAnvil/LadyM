@@ -39,10 +39,6 @@ onMounted(load)
         <div class="label">Edges (L4)</div>
       </div>
       <div class="card">
-        <div class="num">{{ stats.code_symbols }}</div>
-        <div class="label">Code symbols</div>
-      </div>
-      <div class="card">
         <div class="num">{{ stats.avg_tokens_per_memory.toFixed(1) }}</div>
         <div class="label">Avg tokens / memory</div>
       </div>

@@ -56,7 +56,7 @@ func (e *Engine) Scope(workspace string) *Scope {
 func (s *Scope) Workspace() string { return s.workspace }
 
 // Remember is the generic write, routing to the right layer. It returns an
-// unpersisted Memory tagged gated=dedropped when the attention gate drops the
+// unpersisted Memory tagged gated=dropped when the attention gate drops the
 // content.
 func (s *Scope) Remember(content string, layer schema.Layer, type_ schema.MemoryType, tags []string, metadata map[string]any, source, summary string) (*schema.Memory, error) {
 	if schema.ManagedRevisionKey(&schema.Memory{Type: type_}) != "" || type_ == schema.TypeEvidence || genericTrustMetadata(metadata) {

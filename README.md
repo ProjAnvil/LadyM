@@ -9,18 +9,19 @@
 **[English](README.md)** | [简体中文](README.zh-CN.md)
 
 > A brain-inspired, multi-tier memory framework that lets LLM agents **recall** workspace
-> knowledge and codebase analysis with one keyword — instead of re-`Read`-ing and
-> re-`Grep`-ing the same files every turn.
+> knowledge with one keyword — instead of rediscovering the same decisions every turn.
 
-LadyM caches your workspace's *understanding* — code analysis, decisions, skills, and
-episodes — into a hierarchical, consolidating, decaying memory that any agent can recall
-through a single keyword. Written in **Go** as a **single static binary with zero cgo**:
-SQLite via [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), an in-process
-brute-force cosine vector index, and [gotreesitter](https://github.com/odvcencio/gotreesitter)
-(a pure-Go tree-sitter runtime) for code indexing. Exposed via **MCP**, **Claude Code
-Skill**, **Go SDK**, and **CLI** — plus **silent hook capture** for Claude Code and
-Codex (`ladym hook`) that records agent sessions without an agent model call.
-All front-ends call the same engine.
+LadyM caches your workspace's *understanding* — decisions, skills, and episodes — into a
+hierarchical, consolidating, decaying memory that any agent can recall through a single
+keyword. Written in **Go** as a **single static binary with zero cgo**:
+SQLite via [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) and an in-process
+brute-force cosine vector index. Exposed via **MCP**, **Claude Code Skill**, **Go SDK**,
+and **CLI** — plus **silent hook capture** for Claude Code and Codex (`ladym hook`) that
+records agent sessions without an agent model call. All front-ends call the same engine.
+
+LadyM does memory only. It ships no code parser: symbols, callers and imports come from a
+code indexer, and LadyM keeps what source cannot tell you, attached to code entities
+([memory about code](#memory-about-code)).
 
 ---
 
@@ -161,10 +162,10 @@ and [benchmark provenance semantics](benchmarks/README.md#two-retrieval-metric-n
 
 ## The problem
 
-Today's coding agents have no long-term memory. Every turn they re-`Read` the same files
-and re-`Grep` for the same symbols, burning the context window on rediscovery. Plain vector
-RAG helps, but it forgets *why* a decision was made, *how* a task was done before, and
-*what* the codebase actually looks like beyond flat chunks.
+Today's coding agents have no long-term memory. Every turn they re-derive the same
+decisions and re-learn how a task was done before, burning the context window on
+rediscovery. Plain vector RAG helps, but it forgets *why* a decision was made and *how* a
+task was done before.
 
 LadyM turns that throwaway rediscovery into **structured, evolving memory**.
 
@@ -172,7 +173,7 @@ LadyM turns that throwaway rediscovery into **structured, evolving memory**.
 
 | | What you get |
 |---|---|
-| 🧠 **Code memory + general memory in one layer** | L2 fuses tree-sitter code symbols and plain facts in a single store, scored by one activation function. Memory and codebase RAG are **one system, not two** — a unique spot no other framework occupies. |
+| 🧠 **Memory about code, no second parser** | LadyM stores why a change was made and what broke, and attaches it to code entities by key. Code structure stays with your code indexer; LadyM ships none. |
 | 🔒 **Local-first, zero-config start** | Default `HashingEmbedding` + `llm.provider="none"` runs the moment install finishes: **no network, no model download, no API key**. One SQLite file holds everything. |
 | 🧬 **Brain-inspired six layers + dual-path** | L0–L4 core store (working / episodic / semantic / procedural / associative) plus a System 2 worker that extracts **L5 mental models** and **L6 forward intents**, with a `supersedes` evolution chain so memories *evolve* instead of piling up. |
 | 🔌 **Four fronts, one engine** | MCP server, Claude Code Skill, Go SDK, and CLI all call the same `Engine` — identical behaviour whether you're in Claude Code, Cursor, a script, or the terminal. |
@@ -186,31 +187,28 @@ go install github.com/ProjAnvil/LadyM/cmd/ladym@latest
 # 2. create the project-local memory db (.ladyM/ladym.db) and update .gitignore
 ladym init
 
-# 3. index the codebase you keep re-grepping
-ladym index ./src
-
-# 4. ask a question — get the analysis back, no Read/Grep needed
-ladym recall "how does password verification work" --code
-
-# 5. store a fact for later
+# 3. store a fact for later
 ladym remember "auth uses JWT with 24h expiry" --tags auth,security
+
+# 4. ask a question — get the memory back
+ladym recall "how does auth work"
 ```
 
 That's it — `ladym` is on your PATH and works fully offline.
 
 ## How it compares
 
-| | Local-first | Codebase RAG fused | Brain-inspired tiers | Open source | MCP/Skill/SDK/CLI |
-|---|:---:|:---:|:---:|:---:|:---:|
-| **LadyM** | ✅ | ✅ L2 fused | ✅ L0–L6 + System 1/2 | ✅ MIT | ✅ all four |
-| **mem0** | partial | ❌ | flat + graph | ✅ | SDK |
-| **Zep / Graphiti** | cloud | ❌ | temporal knowledge graph | ✅ | SDK |
-| **Letta (MemGPT)** | self-host | ❌ | OS-style agent runtime | ✅ | SDK |
-| **Tencent Hy-Memory** | cloud SaaS | ❌ | ✅ L1–L6 | ❌ | SDK |
+| | Local-first | Brain-inspired tiers | Open source | MCP/Skill/SDK/CLI |
+|---|:---:|:---:|:---:|:---:|
+| **LadyM** | ✅ | ✅ L0–L6 + System 1/2 | ✅ MIT | ✅ all four |
+| **mem0** | partial | flat + graph | ✅ | SDK |
+| **Zep / Graphiti** | cloud | temporal knowledge graph | ✅ | SDK |
+| **Letta (MemGPT)** | self-host | OS-style agent runtime | ✅ | SDK |
+| **Tencent Hy-Memory** | cloud SaaS | ✅ L1–L6 | ❌ | SDK |
 
 LadyM borrows academic ideas from all of them (see
-[ARCHITECTURE.md](ARCHITECTURE.md) §10) — its distinctive bet is **fusing codebase RAG into
-a brain-inspired memory that runs fully local**.
+[ARCHITECTURE.md](ARCHITECTURE.md) §10) — its distinctive bet is **a brain-inspired,
+evolving memory that runs fully local**.
 
 ## Architecture
 
@@ -219,7 +217,7 @@ a brain-inspired memory that runs fully local**.
    ┌───────────────────────────┐          ┌───────────────────────────┐
    │ L0  Working      (scratch)│          │ L5  Mental Model          │
    │ L1  Episodic     (events) │ extract  │     (cognitive frameworks)│
-   │ L2  Semantic  (facts+CODE)│─────────▶│ L6  Forward Intent        │
+   │ L2  Semantic  (facts)     │─────────▶│ L6  Forward Intent        │
    │ L3  Procedural  (playbook)│          │     (predictive actions)  │
    │ L4  Associative (graph)   │          └───────────────────────────┘
    └───────────────────────────┘
@@ -232,7 +230,7 @@ a brain-inspired memory that runs fully local**.
 |---|---|---|
 | L0 Working | Prefrontal cortex (working memory) | In-process bounded scratch buffer |
 | L1 Episodic | Hippocampus | Time-stamped events; base-level decay |
-| L2 Semantic | Neocortex | Consolidated facts **and code analysis** — one store |
+| L2 Semantic | Neocortex | Consolidated facts |
 | L3 Procedural | Basal ganglia | Playbooks + snippets, versioned; automatic playbooks require explicit verified task evidence |
 | L4 Associative | Associative cortex | Zettelkasten edges with temporal validity |
 | L5 Mental Model | (metacognition) | Cognitive frameworks abstracted from recurring episodes |
@@ -303,9 +301,9 @@ Add to your MCP client config:
 }
 ```
 
-The server speaks MCP over stdio and exposes ten tools — `recall`, `recall_ops`,
-`remember`, `record_event`, `search_code`, `index_code`, `consolidate`, `stats`, `link`,
-`forget` — described in [mcp/server.go](mcp/server.go). `record_event` logs an L1
+The server speaks MCP over stdio and exposes eight core tools — `recall`, `recall_ops`,
+`remember`, `record_event`, `consolidate`, `stats`, `link`, `forget` — plus the evidence,
+claim, topic and maintenance tools, all defined in [mcp/](mcp/). `record_event` logs an L1
 episodic event that feeds the System 2 worker's consolidation (L1 → L2) and the
 gated L5 / L6 extractors (record ~3+ to arm those cycles). It also accepts optional
 structured slots — `resources` (names/aliases) and `action_class` — which resolve
@@ -353,9 +351,6 @@ if err != nil {
 }
 defer eng.Close()
 
-// index once (incremental — skips unchanged files)
-report, err := eng.IndexCode("./src", false, "", nil)
-
 // write path
 eng.Remember("auth uses JWT with 24h expiry", ladym.LayerSemantic, ladym.TypeFact,
 	[]string{"auth"}, nil, "sdk", "")
@@ -367,9 +362,6 @@ for _, r := range resp.Results {
 	fmt.Printf("%.3f [%s] %s\n", r.Score, r.Memory.Layer, r.Memory.Summary)
 }
 
-// code-only shortcut
-codeResp, err := eng.SearchCode("verify password", 8, "")
-
 // cognitive operations
 eng.Consolidate("", 0)          // L1 episodes → L2 facts (ADD/UPDATE/DELETE/NOOP)
 eng.Proceduralize("", 0)        // recurring successful episodes → L3 playbooks
@@ -377,16 +369,45 @@ eng.Decay("", true, 0, 0)       // ACT-R base-level forgetting (dry run)
 eng.Link(srcID, dstID, "depends_on") // Zettelkasten edge
 ```
 
-One-shot helpers — `ladym.Recall(query, dbPath, workspace, topK)`,
-`ladym.Remember(...)`, `ladym.IndexCode(...)` — open a short-lived engine, run, and
-close, for scripts that don't want to manage the lifecycle.
+One-shot helpers — `ladym.Recall(query, dbPath, workspace, topK)` and
+`ladym.Remember(...)` — open a short-lived engine, run, and close, for scripts that don't
+want to manage the lifecycle.
+
+### Memory about code
+
+LadyM stores memory; it does not parse code. Symbols, callers and imports come from a
+code indexer — for ProjAnvil projects, [SCV](https://github.com/ProjAnvil/SCV) — and
+LadyM keeps what source cannot tell you: why a change was made, what broke last time,
+what a call chain means. Attach such memory to a code entity by recording an operation
+against the indexer's key for it, with `resource_identity = "path"`:
+
+```go
+eng.RecordOperation(ladym.OperationEvent{
+	Agent: "claude", Action: "refactor",
+	Resources: []string{"fn:engine.Engine#Recall(query string, topK int, workspace string)"},
+	Observation: "narrowed the signature; api and mcp callers updated",
+	Outcome:     "success",
+	Metadata:    map[string]any{"resource_identity": "path"},
+})
+```
+
+A path resource is matched by its exact key and never merged by similarity, so a changed
+signature is a different entity. `recall_ops` then finds that history from any front-end:
+
+```bash
+ladym recall-ops --resource 'fn:engine.Engine#Recall(query string, topK int, workspace string)'
+```
+
+Path identity is set through the Go SDK (`OperationEvent.Metadata`) and by `ladym hook` in
+`[capture] identity_mode = "canonical"`; the MCP and HTTP `record_event` tools create
+ordinary named resources.
 
 ### Python SDK (MCP wrapper)
 
 Python apps talk to the Go engine through [`wrapper/py`](wrapper/py/) — a thin typed
 client that spawns the `ladym serve` MCP server (JSON-RPC 2.0 over stdio) and exposes
-the nine tools (`recall`, `remember`, `record_event`, `search_code`, `index_code`,
-`consolidate`, `stats`, `link`, `forget`) as Python methods. No memory logic lives in
+the seven tools (`recall`, `remember`, `record_event`, `consolidate`, `stats`, `link`,
+`forget`) as Python methods. No memory logic lives in
 Python; the Go binary is the single source of truth.
 
 ```python
@@ -519,7 +540,7 @@ The [langgraph/](langgraph/) package integrates LadyM as a long-term memory laye
 langchain-golang LangGraph / LangChain agents. Two integration paths:
 
 - **Tools** — `langgraph.CreateTools(eng, workspace, defaultTopK)` returns LangChain
-  tools (`recall_memory`, `remember_fact`, `search_code`) for ReAct-style agents where
+  tools (`recall_memory`, `remember_fact`) for ReAct-style agents where
   the LLM decides when to recall/remember.
 - **Nodes** — `langgraph.CreateRecallNode(eng, topK, prefix, wsFn)` /
   `langgraph.CreateRetainNode(eng, wsFn)` return graph `NodeFunc`s that inject recalled
@@ -567,9 +588,8 @@ entry-point discovery) works too; see
 ### CLI
 
 ```bash
-ladym index ./src                      # index a codebase (incremental)
-ladym recall "auth flow"               # recall across code AND facts
-ladym recall "auth flow" --code --json # code-only, machine-readable
+ladym recall "auth flow"               # recall across layers
+ladym recall "auth flow" --json        # machine-readable
 ladym remember "..." --tags auth       # store a fact
 ladym record --agent claude --action "fixed login bug" --outcome success
 ladym consolidate                       # L1 → L2
@@ -584,9 +604,7 @@ legacy flat db, `.gitignore`, dictionary dir) and exits non-zero only when a
 finding is an error.
 
 Run `ladym <command> --help` for flags; `ladym completion <shell>` generates shell
-autocompletion. Each indexed result carries the symbol's **identity, signature,
-docstring, body snippet, and source file** — plus the **callers/callees** are queryable
-via the symbol graph. That is what saves the agent from re-reading.
+autocompletion.
 
 ## Configuration
 
@@ -791,12 +809,12 @@ a *pre-release* of v0.5.0 and it would confuse `go get`.
 ## Documentation
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — full design: the six memory layers, cognitive
-  operations, two-tier retrieval, the ACT-R activation function, storage layout, and the
-  code-indexing subsystem. *English only.*
-- **[scenarios/](scenarios/)** — executable end-to-end scenarios (S01 write/recall, S03
-  code index, S07 L5 mental model, S08 L6 forward intent, S09 attention gate, …) that
+  operations, two-tier retrieval, the ACT-R activation function, and storage layout.
+  *English only.*
+- **[scenarios/](scenarios/)** — executable end-to-end scenarios (S01 write/recall, S07
+  L5 mental model, S08 L6 forward intent, S09 attention gate, …) that
   double as a living spec. [scenarios/README.md](scenarios/README.md) is in Chinese.
-- **[docs/](docs/)** — deep dives (code-indexing analysis, LangGraph integration) and
+- **[docs/](docs/)** — deep dives (LangGraph integration) and
   the [enterprise deployment guide](docs/deployment.md) (container image, docker-compose
   reference deployment, workspace isolation, ops baseline).
 - **The Go test suite** (`*_test.go` beside each package) — the executable specification.
@@ -804,15 +822,13 @@ a *pre-release* of v0.5.0 and it would confuse `go get`.
 ## Status & roadmap
 
 ✅ Six-layer engine, two-tier recall, ADD/UPDATE/DELETE/NOOP consolidation,
-proceduralization, decay, pure-Go tree-sitter indexer (full symbol specs for
-Python/JS/TS/Go/Rust/Java/C/C++, line-window chunking for Kotlin/C#/Ruby/PHP/Swift/Scala/
-Bash/Lua/SQL/HTML/CSS), MCP server, CLI, Skill, Go SDK, pluggable providers + TOML
+proceduralization, decay, MCP server, CLI, Skill, Go SDK, pluggable providers + TOML
 config, System 2 background worker, L5 mental-model / L6 forward-intent extraction,
 embedded management console (`ladym serve --http`, Vue 3 SPA under `console/`),
 encrypted secret store.
 
 ✅ R2–R4 interfaces and opt-in maintenance are implemented; whole-branch controller
-review remains. Live-LLM gains, cross-file ref resolution and multi-modal episodes
+review remains. Live-LLM gains and multi-modal episodes
 are not claimed by the offline lifecycle evidence.
 
 ## Contributing

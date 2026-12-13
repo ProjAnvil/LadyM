@@ -372,8 +372,7 @@ class LadymMemoryProvider(MemoryProvider):
                    "Recall long-term memories matching a natural-language query. "
                    "Use at the start of a task to surface relevant prior context.",
                    {"query": {"type": "string"},
-                    "top_k": {"type": "integer", "default": 5},
-                    "code_only": {"type": "boolean", "default": False}},
+                    "top_k": {"type": "integer", "default": 5}},
                    ["query"]),
             schema("ladym_remember",
                    "Store a durable fact/note in long-term memory for future recall.",
@@ -390,17 +389,6 @@ class LadymMemoryProvider(MemoryProvider):
                     "outcome": {"type": "string"},
                     "tags": str_list},
                    ["agent", "action"]),
-            schema("ladym_search_code",
-                   "Search indexed code symbols and file summaries by keyword.",
-                   {"query": {"type": "string"},
-                    "top_k": {"type": "integer", "default": 10}},
-                   ["query"]),
-            schema("ladym_index_code",
-                   "Index (or re-index) a codebase so ladym_search_code can find "
-                   "its symbols and summaries.",
-                   {"root": {"type": "string"},
-                    "force": {"type": "boolean", "default": False}},
-                   ["root"]),
             schema("ladym_forget",
                    "Delete a single memory by id.",
                    {"memory_id": {"type": "string"}},
@@ -419,8 +407,7 @@ class LadymMemoryProvider(MemoryProvider):
         try:
             if tool_name == "ladym_recall":
                 result = self._client.recall(
-                    args["query"], top_k=args.get("top_k"),
-                    workspace=ws, code_only=args.get("code_only"))
+                    args["query"], top_k=args.get("top_k"), workspace=ws)
             elif tool_name == "ladym_remember":
                 result = self._client.remember(
                     args["content"], tags=args.get("tags"),
@@ -431,12 +418,6 @@ class LadymMemoryProvider(MemoryProvider):
                     observation=args.get("observation"),
                     outcome=args.get("outcome"),
                     tags=args.get("tags"), workspace=ws)
-            elif tool_name == "ladym_search_code":
-                result = self._client.search_code(
-                    args["query"], top_k=args.get("top_k"), workspace=ws)
-            elif tool_name == "ladym_index_code":
-                result = self._client.index_code(
-                    args["root"], force=args.get("force"), workspace=ws)
             elif tool_name == "ladym_forget":
                 result = self._client.forget(args["memory_id"])
             else:

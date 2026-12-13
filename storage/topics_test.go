@@ -9,7 +9,7 @@ import (
 
 func TestTopicSystemExclusionsBeforeTopK(t *testing.T) {
 	runStoreBackends(t, func(t *testing.T, s Store) {
-		target := contractMemory(schema.TypeCodeSymbol)
+		target := contractMemory(schema.TypeFact)
 		suitePutMemory(t, s, target, []float32{1, 1, 0, 0, 0, 0, 0, 0})
 		for i := range 200 {
 			typ := []schema.MemoryType{schema.TypeMaintenanceJob, schema.TypeTaskState, schema.TypeEvidence, schema.TypeForwardIntent}[i%4]

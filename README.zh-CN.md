@@ -8,17 +8,19 @@
 
 [English](README.md) | **简体中文**
 
-> 一套类脑、多层级的记忆框架，让 LLM Agent 用**一个关键词**就能**召回**工作区的知识与
-> 代码分析——而不是每一轮都重新 `Read`、重新 `Grep` 那些同样的文件。
+> 一套类脑、多层级的记忆框架，让 LLM Agent 用**一个关键词**就能**召回**工作区的知识——
+> 而不是每一轮都重新发现同样的决策。
 
-LadyM 把工作区的*理解*——代码分析、决策、技能、事件——缓存为一个分层、可合并、会衰减的
+LadyM 把工作区的*理解*——决策、技能、事件——缓存为一个分层、可合并、会衰减的
 记忆，任何 Agent 都能通过单个关键词召回。用 **Go** 写成**单一静态二进制、零 cgo**：
 SQLite 基于 [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)，向量检索是进程内
-暴力余弦索引，代码索引用 [gotreesitter](https://github.com/odvcencio/gotreesitter)
-（纯 Go 的 tree-sitter 运行时）。通过 **MCP**、**Claude Code Skill**、**Go SDK**、
-**CLI** 四种方式暴露，另有 **hook 静默捕获**（`ladym hook`，支持 Claude Code 与
+暴力余弦索引。通过 **MCP**、**Claude Code Skill**、**Go SDK**、
+CLI 四种方式暴露，另有 **hook 静默捕获**（`ladym hook`，支持 Claude Code 与
 Codex）：harness 自动记录 agent 会话，无需 agent 模型调用。所有前端调用
 同一个引擎。
+
+LadyM 只做记忆，不解析代码：符号、调用关系、import 来自代码索引器，LadyM 保存源码
+本身说不清的东西，并挂在代码实体上（见[代码相关记忆](#代码相关记忆)）。
 
 ---
 
@@ -108,9 +110,9 @@ adopt/resume/rollback/finalize，显式删除不可被向量回滚复活。
 
 ## 痛点
 
-如今的编程 Agent 没有长期记忆。每一轮都要重新 `Read` 同样的文件、重新 `Grep` 同样的符号，
+如今的编程 Agent 没有长期记忆。每一轮都要重新发现同样的决策、重新学习任务以前是怎么做的，
 把上下文窗口浪费在重复发现上。普通的向量 RAG 能帮一点忙，但它记不住决策是*为什么*做的、
-任务*以前怎么做*的、以及代码库在扁平切片之外*到底是什么样*的。
+任务*以前怎么做*的。
 
 LadyM 把这种一次性的重复发现，变成**结构化、会演化的记忆**。
 
@@ -118,7 +120,7 @@ LadyM 把这种一次性的重复发现，变成**结构化、会演化的记忆
 
 | | 你能得到什么 |
 |---|---|
-| 🧠 **代码记忆与通用记忆同层融合** | L2 把 tree-sitter 代码符号和普通事实放进同一个存储，用同一个激活函数打分。记忆与代码库 RAG 是**一套系统而非两套**——这是其他框架都没有的位置。 |
+| 🧠 **代码相关记忆，不带第二个解析器** | LadyM 存“为什么这么改”“上次哪里坏了”，并按 key 挂到代码实体上。代码结构交给你的代码索引器，LadyM 自身不带。 |
 | 🔒 **本地优先、零配置启动** | 默认 `HashingEmbedding` + `llm.provider="none"`，装完即用：**无需网络、无需下载模型、无需 API key**。一个 SQLite 文件装下一切。 |
 | 🧬 **类脑六层 + 双路径** | L0–L4 核心存储（工作 / 情景 / 语义 / 程序 / 联想），外加 System 2 worker 抽取 **L5 心智模型**与 **L6 前瞻意图**，配合 `supersedes` 演化链，让记忆*演化*而非堆积。 |
 | 🔌 **四端同源** | MCP server、Claude Code Skill、Go SDK、CLI 全部调用同一个 `Engine`——无论你是在 Claude Code、Cursor、脚本还是终端里，行为完全一致。 |
@@ -129,30 +131,27 @@ LadyM 把这种一次性的重复发现，变成**结构化、会演化的记忆
 # 1. 安装（单一静态二进制——运行时无需网络、无需 API key）
 go install github.com/ProjAnvil/LadyM/cmd/ladym@latest
 
-# 2. 索引你总是反复 grep 的代码库
-ladym index ./src
-
-# 3. 提个问题——直接拿回分析结果，无需 Read/Grep
-ladym recall "how does password verification work" --code
-
-# 4. 存一条事实以备后用
+# 2. 存一条事实以备后用
 ladym remember "auth uses JWT with 24h expiry" --tags auth,security
+
+# 3. 提个问题——拿回记忆
+ladym recall "how does auth work"
 ```
 
 就是这么简单——`ladym` 已经在你的 PATH 上，完全离线可用。
 
 ## 横向对比
 
-| | 本地优先 | 融合代码库 RAG | 类脑分层 | 开源 | MCP/Skill/SDK/CLI |
-|---|:---:|:---:|:---:|:---:|:---:|
-| **LadyM** | ✅ | ✅ L2 融合 | ✅ L0–L6 + System 1/2 | ✅ MIT | ✅ 四端齐全 |
-| **mem0** | 部分 | ❌ | 扁平 + 图 | ✅ | SDK |
-| **Zep / Graphiti** | 云端 | ❌ | 时序知识图谱 | ✅ | SDK |
-| **Letta (MemGPT)** | 自托管 | ❌ | OS 式 Agent 运行时 | ✅ | SDK |
-| **腾讯 Hy-Memory** | 云端 SaaS | ❌ | ✅ L1–L6 | ❌ | SDK |
+| | 本地优先 | 类脑分层 | 开源 | MCP/Skill/SDK/CLI |
+|---|:---:|:---:|:---:|:---:|
+| **LadyM** | ✅ | ✅ L0–L6 + System 1/2 | ✅ MIT | ✅ 四端齐全 |
+| **mem0** | 部分 | 扁平 + 图 | ✅ | SDK |
+| **Zep / Graphiti** | 云端 | 时序知识图谱 | ✅ | SDK |
+| **Letta (MemGPT)** | 自托管 | OS 式 Agent 运行时 | ✅ | SDK |
+| **腾讯 Hy-Memory** | 云端 SaaS | ✅ L1–L6 | ❌ | SDK |
 
 LadyM 借鉴了上述所有项目的学术思想（见 [ARCHITECTURE.md](ARCHITECTURE.md) §10），它独特的押注
-是——**把代码库 RAG 融进一套完全本地运行的类脑记忆**。
+是——**一套完全本地运行的类脑、会演化的记忆**。
 
 ## 架构
 
@@ -161,7 +160,7 @@ LadyM 借鉴了上述所有项目的学术思想（见 [ARCHITECTURE.md](ARCHITE
    ┌───────────────────────────┐          ┌───────────────────────────┐
    │ L0  Working      (草稿)   │          │ L5  Mental Model          │
    │ L1  Episodic     (事件)   │  抽取    │     (认知框架)            │
-   │ L2  Semantic  (事实+代码) │─────────▶│ L6  Forward Intent        │
+   │ L2  Semantic  (事实)      │─────────▶│ L6  Forward Intent        │
    │ L3  Procedural  (playbook)│          │     (前瞻动作)            │
    │ L4  Associative (图谱)    │          └───────────────────────────┘
    └───────────────────────────┘
@@ -174,7 +173,7 @@ LadyM 借鉴了上述所有项目的学术思想（见 [ARCHITECTURE.md](ARCHITE
 |---|---|---|
 | L0 Working | 前额叶皮层（工作记忆） | 进程内有限草稿缓冲 |
 | L1 Episodic | 海马体 | 带时间戳的事件；基础级衰减 |
-| L2 Semantic | 新皮层 | 合并后的事实**与代码分析**——同一存储 |
+| L2 Semantic | 新皮层 | 合并后的事实 |
 | L3 Procedural | 基底神经节 | Playbook + 已验证片段，带版本 |
 | L4 Associative | 联想皮层 | Zettelkasten 边，带时序有效期 |
 | L5 Mental Model | （元认知） | 从重复事件中抽象出的认知框架 |
@@ -242,9 +241,9 @@ go test ./...                 # 完整测试套件，完全离线
 }
 ```
 
-服务器通过 stdio 讲 MCP 协议，暴露十个工具——`recall`、`recall_ops`、`remember`、
-`record_event`、`search_code`、`index_code`、`consolidate`、`stats`、`link`、`forget`——详见
-[mcp/server.go](mcp/server.go)。`record_event` 记录一条 L1 情景事件，喂给 System 2 worker
+服务器通过 stdio 讲 MCP 协议，暴露八个核心工具——`recall`、`recall_ops`、`remember`、
+`record_event`、`consolidate`、`stats`、`link`、`forget`——另有证据、claim、主题与
+维护类工具，全部定义在 [mcp/](mcp/)。`record_event` 记录一条 L1 情景事件，喂给 System 2 worker
 做合并（L1 → L2）以及受门控的 L5/L6 抽取器（记录约 3 条以上即可触发这些周期）。
 它还接受可选结构化槽位——`resources`（资源名/别名）与 `action_class`——写入时
 对着资源注册表（L2 `type=resource`，别名惰性增长）解析，并确定性建 `operates_on` 边。
@@ -286,9 +285,6 @@ if err != nil {
 }
 defer eng.Close()
 
-// 索引一次（增量——跳过未改动文件）
-report, err := eng.IndexCode("./src", false, "", nil)
-
 // 写路径
 eng.Remember("auth uses JWT with 24h expiry", ladym.LayerSemantic, ladym.TypeFact,
 	[]string{"auth"}, nil, "sdk", "")
@@ -300,9 +296,6 @@ for _, r := range resp.Results {
 	fmt.Printf("%.3f [%s] %s\n", r.Score, r.Memory.Layer, r.Memory.Summary)
 }
 
-// 仅代码的快捷方式
-codeResp, err := eng.SearchCode("verify password", 8, "")
-
 // 认知操作
 eng.Consolidate("", 0)          // L1 事件 → L2 事实（ADD/UPDATE/DELETE/NOOP）
 eng.Proceduralize("", 0)        // 重复的成功事件 → L3 playbook
@@ -311,15 +304,42 @@ eng.Link(srcID, dstID, "depends_on") // Zettelkasten 边
 ```
 
 一次性辅助函数——`ladym.Recall(query, dbPath, workspace, topK)`、
-`ladym.Remember(...)`、`ladym.IndexCode(...)`——会开一个短生命周期的 engine，执行后关闭，
+`ladym.Remember(...)`——会开一个短生命周期的 engine，执行后关闭，
 适合不想管理生命周期的脚本。
+
+### 代码相关记忆
+
+LadyM 存记忆，不解析代码。符号、调用者、import 来自代码索引器——ProjAnvil 的项目用
+[SCV](https://github.com/ProjAnvil/SCV)——LadyM 保存源码说不清的东西：为什么这么改、
+上次哪里坏了、一条调用链是什么意思。把这类记忆挂到代码实体上的做法是：针对索引器给该
+实体的 key 记一条操作，并设 `resource_identity = "path"`：
+
+```go
+eng.RecordOperation(ladym.OperationEvent{
+	Agent: "claude", Action: "refactor",
+	Resources: []string{"fn:engine.Engine#Recall(query string, topK int, workspace string)"},
+	Observation: "收窄了签名；api 与 mcp 的调用方已更新",
+	Outcome:     "success",
+	Metadata:    map[string]any{"resource_identity": "path"},
+})
+```
+
+path 资源按 key 精确匹配，绝不按相似度合并，所以签名一变就是另一个实体。之后在任何前端
+用 `recall_ops` 都能找回这段历史：
+
+```bash
+ladym recall-ops --resource 'fn:engine.Engine#Recall(query string, topK int, workspace string)'
+```
+
+path 身份只能通过 Go SDK（`OperationEvent.Metadata`）和 `[capture] identity_mode =
+"canonical"` 下的 `ladym hook` 设置；MCP 与 HTTP 的 `record_event` 工具创建的是普通命名资源。
 
 ### Python SDK（MCP wrapper）
 
 Python 应用通过 [`wrapper/py`](wrapper/py/) 使用 Go 引擎——一个轻量类型化客户端，
-它会拉起 `ladym serve` MCP server（stdio 上的 JSON-RPC 2.0），把十个工具
-（`recall`、`recall_ops`、`remember`、`record_event`、`search_code`、`index_code`、
-`consolidate`、`stats`、`link`、`forget`）暴露为 Python 方法。Python 侧不含任何记忆逻辑，
+它会拉起 `ladym serve` MCP server（stdio 上的 JSON-RPC 2.0），把七个工具
+（`recall`、`remember`、`record_event`、`consolidate`、`stats`、`link`、`forget`）
+暴露为 Python 方法。Python 侧不含任何记忆逻辑，
 Go 二进制是唯一事实源。
 
 ```python
@@ -377,7 +397,7 @@ eng, err := ladym.NewEngineWithModels(ladym.DefaultConfig(), &adapter.ModelRouti
 的长期记忆层。两条集成路径：
 
 - **Tools（工具）** — `langgraph.CreateTools(eng, workspace, defaultTopK)` 返回 LangChain
-  工具（`recall_memory`、`remember_fact`、`search_code`），适合 LLM 自主决定何时存取的
+  工具（`recall_memory`、`remember_fact`），适合 LLM 自主决定何时存取的
   ReAct 型 agent。
 - **Nodes（节点）** — `langgraph.CreateRecallNode(eng, topK, prefix, wsFn)` /
   `langgraph.CreateRetainNode(eng, wsFn)` 返回图节点 `NodeFunc`，每轮自动把相关记忆作为
@@ -421,9 +441,8 @@ point 自动发现），详见 [`integrations/hermes/README.md`](integrations/he
 ### CLI
 
 ```bash
-ladym index ./src                      # 索引代码库（增量）
-ladym recall "auth flow"               # 跨代码与事实召回
-ladym recall "auth flow" --code --json # 仅代码、机器可读输出
+ladym recall "auth flow"               # 跨层召回
+ladym recall "auth flow" --json        # 机器可读输出
 ladym remember "..." --tags auth       # 存一条事实
 ladym record --agent claude --action "fixed login bug" --outcome success
 ladym consolidate                       # L1 → L2
@@ -437,8 +456,6 @@ ladym doctor                            # 报告配置 / 存储问题
 级别的发现才会让退出码非 0。
 
 用 `ladym <command> --help` 查看各命令 flag；`ladym completion <shell>` 生成 shell 自动补全。
-每条索引结果都带符号的**身份、签名、docstring、代码片段、源文件**——外加可通过符号图查询的
-**调用者/被调用者**。正是这些让 Agent 不必重读。
 
 ## 配置
 
@@ -618,23 +635,22 @@ docker compose -f docker-compose.enterprise.yml -f docker-compose.enterprise.dic
 ## 文档
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)**——完整设计：六层记忆、认知操作、两层检索、ACT-R
-  激活函数、存储布局，以及代码索引子系统。*仅英文。*
-- **[scenarios/](scenarios/)**——可执行的端到端场景（S01 写入/召回、S03 代码索引、S07 L5 心智
+  激活函数、存储布局。*仅英文。*
+- **[scenarios/](scenarios/)**——可执行的端到端场景（S01 写入/召回、S07 L5 心智
   模型、S08 L6 前瞻意图、S09 注意力门控……），同时充当活的规格说明。
   [scenarios/README.md](scenarios/README.md) 为中文剧本说明。
-- **[docs/](docs/)**——专题深入（代码索引分析、LangGraph 集成）。
+- **[docs/](docs/)**——专题深入（LangGraph 集成）。
 - **Go 测试套件**（各包旁的 `*_test.go`）——可执行的规格说明。
 
 ## 状态与路线图
 
-✅ 六层引擎、两层召回、ADD/UPDATE/DELETE/NOOP 合并、proceduralize、衰减、纯 Go tree-sitter
-索引器（Python/JS/TS/Go/Rust/Java/C/C++ 有完整符号规格，Kotlin/C#/Ruby/PHP/Swift/Scala/
-Bash/Lua/SQL/HTML/CSS 退化为行窗口切片）、MCP server、CLI、Skill、Go SDK、可插拔 provider +
+✅ 六层引擎、两层召回、ADD/UPDATE/DELETE/NOOP 合并、proceduralize、衰减、
+MCP server、CLI、Skill、Go SDK、可插拔 provider +
 TOML 配置、System 2 后台 worker、L5 心智模型 / L6 前瞻意图抽取、嵌入式管理台
 （`ladym serve --http`，Vue 3 SPA，源码在 `console/`）、加密 secret store。
 
 ✅ R2–R4 显式接口与 opt-in 维护已实现；最终全分支审查尚待 controller。
-离线契约证据不代表真实 LLM 收益；跨文件引用解析和多模态事件仍属后续工作。
+离线契约证据不代表真实 LLM 收益；多模态事件仍属后续工作。
 
 ## 贡献
 

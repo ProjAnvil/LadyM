@@ -61,35 +61,6 @@ CREATE TABLE IF NOT EXISTS edges (
 CREATE INDEX IF NOT EXISTS idx_edge_src ON edges(src_id);
 CREATE INDEX IF NOT EXISTS idx_edge_dst ON edges(dst_id);
 
-CREATE TABLE IF NOT EXISTS code_symbols (
-    memory_id       TEXT PRIMARY KEY,
-    file_path       TEXT NOT NULL,
-    symbol_kind     TEXT NOT NULL,
-    qualified_name  TEXT NOT NULL,
-    signature       TEXT NOT NULL DEFAULT '',
-    docstring       TEXT NOT NULL DEFAULT '',
-    line_start      INTEGER NOT NULL DEFAULT 0,
-    line_end        INTEGER NOT NULL DEFAULT 0,
-    language        TEXT NOT NULL DEFAULT '',
-    FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_sym_file ON code_symbols(file_path);
-CREATE INDEX IF NOT EXISTS idx_sym_qname ON code_symbols(qualified_name);
-
-CREATE TABLE IF NOT EXISTS code_refs (
-    src_symbol  TEXT NOT NULL,
-    dst_symbol  TEXT NOT NULL,
-    ref_kind    TEXT NOT NULL DEFAULT 'calls'
-);
-CREATE INDEX IF NOT EXISTS idx_ref_src ON code_refs(src_symbol);
-CREATE INDEX IF NOT EXISTS idx_ref_dst ON code_refs(dst_symbol);
-
-CREATE TABLE IF NOT EXISTS index_state (
-    file_path   TEXT PRIMARY KEY,
-    body_hash   TEXT NOT NULL,
-    indexed_at  REAL NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -229,7 +200,31 @@ func NewStore(dbPath string, dim int, preferSQLiteVec bool, enableWAL bool) (*SQ
 
 	s := &SQLiteStore{DBPath: dbPath, Dim: dim, db: &contextDB{DB: db}, sqliteIndexState: &sqliteIndexState{vectorIndex: NewInMemoryVectorIndex(dim)}}
 	s.embeddingMigrations = &embeddingMigrations{begin: s.beginMigration}
+	n, err := s.retireCodeIndex()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	reportCodeIndexPurge(n)
 	return s, nil
+}
+
+// retireCodeIndex purges the removed code indexer's memories the first time
+// this database is opened without the indexer. The vector index is still
+// cold here, so the next search warms it from the rows that survived the
+// purge.
+func (s *SQLiteStore) retireCodeIndex() (int, error) {
+	done, err := s.GetMeta(codeIndexRetiredKey)
+	if err != nil || done != "" {
+		return 0, err
+	}
+	tx, err := s.beginMemoryTransaction()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.rollback()
+	return purgeCodeIndex(tx, "SELECT "+memoryReadCols+" FROM memories WHERE type IN (?,?) ORDER BY id",
+		string(schema.TypeCodeSymbol), string(schema.TypeCodeFile))
 }
 
 // UsingSQLiteVec always returns false (see NewStore).
@@ -331,19 +326,7 @@ func (s *SQLiteStore) VectorSearch(queryVec []float32, topK int) []SearchHit {
 	return hits
 }
 
-// indexLockPath names the lock file <db>.index.lock — identical to the Python
-// implementation so Go and Python processes exclude each other.
-func indexLockPath(dbPath string) string { return dbPath + ".index.lock" }
-
-// TryAcquireIndexLock takes the cross-process code-index lock on
-// <db>.index.lock and returns the release function. Contention fails fast
-// with ErrIndexLockHeld — callers do not queue.
-func (s *SQLiteStore) TryAcquireIndexLock() (func(), error) {
-	return acquireIndexLock(s.DBPath)
-}
-
-// workerLockPath names the System2 worker lock file <db>.worker.lock — a
-// sidecar parallel to the index lock.
+// workerLockPath names the System2 worker lock file <db>.worker.lock.
 func workerLockPath(dbPath string) string { return dbPath + ".worker.lock" }
 
 // TryAcquireWorkerLock takes the cross-process System2 worker-cycle lock on
@@ -699,241 +682,6 @@ func (s *SQLiteStore) SweepDanglingEdges() (int, error) {
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
-}
-
-// ---- code symbol projections ----
-
-// PutCodeSymbol inserts or updates a code symbol projection.
-func (s *SQLiteStore) PutCodeSymbol(sym *schema.CodeSymbol) error {
-	_, err := s.db.Exec(
-		`INSERT INTO code_symbols (memory_id, file_path, symbol_kind, qualified_name,
-		                           signature, docstring, line_start, line_end, language)
-		 VALUES (?,?,?,?,?,?,?,?,?)
-		 ON CONFLICT(memory_id) DO UPDATE SET
-		   file_path=excluded.file_path, symbol_kind=excluded.symbol_kind,
-		   qualified_name=excluded.qualified_name, signature=excluded.signature,
-		   docstring=excluded.docstring, line_start=excluded.line_start,
-		   line_end=excluded.line_end, language=excluded.language`,
-		sym.MemoryID, sym.FilePath, sym.SymbolKind, sym.QualifiedName,
-		sym.Signature, sym.Docstring, sym.LineStart, sym.LineEnd, sym.Language)
-	return err
-}
-
-// PutCodeRefs bulk-inserts cross references atomically: one transaction, so a
-// failure rolls back the whole batch (Python: executemany in a single commit).
-func (s *SQLiteStore) PutCodeRefs(refs []*schema.CodeRef) error {
-	if len(refs) == 0 {
-		return nil
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	for _, r := range refs {
-		if _, err := tx.Exec(
-			"INSERT INTO code_refs (src_symbol, dst_symbol, ref_kind) VALUES (?,?,?)",
-			r.SrcSymbol, r.DstSymbol, r.RefKind); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// SymbolsForFile returns code symbols for a file, ordered by line.
-func (s *SQLiteStore) SymbolsForFile(filePath string) ([]*schema.CodeSymbol, error) {
-	rows, err := s.db.Query(
-		"SELECT memory_id, file_path, symbol_kind, qualified_name, signature, docstring, line_start, line_end, language FROM code_symbols WHERE file_path = ? ORDER BY line_start",
-		filePath)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*schema.CodeSymbol
-	for rows.Next() {
-		var sym schema.CodeSymbol
-		if err := rows.Scan(&sym.MemoryID, &sym.FilePath, &sym.SymbolKind, &sym.QualifiedName,
-			&sym.Signature, &sym.Docstring, &sym.LineStart, &sym.LineEnd, &sym.Language); err != nil {
-			return nil, err
-		}
-		out = append(out, &sym)
-	}
-	return out, rows.Err()
-}
-
-// RefsForSymbol returns cross references for a qualified name.
-func (s *SQLiteStore) RefsForSymbol(qualifiedName, direction string) ([]*schema.CodeRef, error) {
-	var out []*schema.CodeRef
-	if direction == "out" || direction == "both" {
-		rows, err := s.db.Query("SELECT src_symbol, dst_symbol, ref_kind FROM code_refs WHERE src_symbol = ?", qualifiedName)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r schema.CodeRef
-			if err := rows.Scan(&r.SrcSymbol, &r.DstSymbol, &r.RefKind); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, &r)
-		}
-		rows.Close()
-	}
-	if direction == "in" || direction == "both" {
-		rows, err := s.db.Query("SELECT src_symbol, dst_symbol, ref_kind FROM code_refs WHERE dst_symbol = ?", qualifiedName)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r schema.CodeRef
-			if err := rows.Scan(&r.SrcSymbol, &r.DstSymbol, &r.RefKind); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, &r)
-		}
-		rows.Close()
-	}
-	return out, nil
-}
-
-// CountCodeSymbols returns the number of code symbol projections.
-func (s *SQLiteStore) CountCodeSymbols() (int, error) {
-	var n int
-	err := s.db.QueryRow("SELECT COUNT(*) FROM code_symbols").Scan(&n)
-	return n, err
-}
-
-// DeleteMemoriesByTypeSource deletes memories matching type+source+workspace
-// (code indexer re-index write path).
-func (s *SQLiteStore) DeleteMemoriesByTypeSource(typ, source, workspace string) error {
-	return s.deleteCodeMemories("SELECT "+memoryReadCols+" FROM memories WHERE type=? AND source=? AND workspace=?", typ, source, workspace)
-}
-
-// DeleteSymbolMemories deletes the code_symbol memories projecting the given
-// qualified name (code indexer re-index write path).
-func (s *SQLiteStore) DeleteSymbolMemories(qualifiedName, workspace string) error {
-	return s.deleteCodeMemories(
-		"SELECT "+memoryReadCols+" FROM memories WHERE type = ? AND workspace = ? AND id IN (SELECT memory_id FROM code_symbols WHERE qualified_name = ?)",
-		string(schema.TypeCodeSymbol), workspace, qualifiedName)
-}
-
-func (s *SQLiteStore) deleteCodeMemories(query string, args ...any) error {
-	tx, err := s.beginMemoryTransaction()
-	if err != nil {
-		return err
-	}
-	defer tx.rollback()
-	memories, err := tx.queryMemories(query, args...)
-	if err != nil {
-		return err
-	}
-	if err := deleteRoots(tx, memories); err != nil {
-		return err
-	}
-	if err := tx.commit(); err != nil {
-		return err
-	}
-	s.indexMu.Lock()
-	s.indexWarm = false
-	for _, m := range memories {
-		s.vectorIndex.Delete(m.ID)
-	}
-	s.indexMu.Unlock()
-	return nil
-}
-
-// DeleteCodeArtifactsByFile removes every code artifact of one file
-// (re-index cleanup, spec §6.4): code_refs touching the file's symbols in
-// either direction, the code_symbols projection rows, and the code_symbol
-// memories, then syncs the in-process vector index for exactly the deleted
-// memories. The refs delete must run before the code_symbols delete it
-// subqueries.
-func (s *SQLiteStore) DeleteCodeArtifactsByFile(workspace, filePath string) error {
-	tx, err := s.beginMemoryTransaction()
-	if err != nil {
-		return err
-	}
-	defer tx.rollback()
-	if _, err := tx.tx.Exec(
-		`DELETE FROM code_refs
-		  WHERE src_symbol IN (SELECT qualified_name FROM code_symbols WHERE file_path = ?)
-		     OR dst_symbol IN (SELECT qualified_name FROM code_symbols WHERE file_path = ?)`,
-		filePath, filePath); err != nil {
-		return err
-	}
-	// Collect the memory ids the memories delete below will remove. Querying
-	// them from memories (not code_symbols) keeps the id list scoped to this
-	// workspace, so the vector index never evicts another workspace's
-	// surviving copy of the same file.
-	rows, err := tx.tx.Query(
-		"SELECT id FROM memories WHERE type = ? AND source = ? AND workspace = ?",
-		string(schema.TypeCodeSymbol), filePath, workspace)
-	if err != nil {
-		return err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	var memories []*schema.Memory
-	for _, id := range ids {
-		m, err := tx.get(id)
-		if err != nil {
-			return err
-		}
-		memories = append(memories, m)
-	}
-	if err := deleteRoots(tx, memories); err != nil {
-		return err
-	}
-	if _, err := tx.tx.Exec("DELETE FROM code_symbols WHERE file_path = ?", filePath); err != nil {
-		return err
-	}
-	if err := tx.commit(); err != nil {
-		return err
-	}
-	s.indexMu.Lock()
-	if len(ids) > 0 {
-		s.indexWarm = false
-	}
-	for _, id := range ids {
-		s.vectorIndex.Delete(id)
-	}
-	s.indexMu.Unlock()
-	return nil
-}
-
-// ---- index_state ----
-
-// GetIndexedHash returns the recorded body hash for a file, or "".
-func (s *SQLiteStore) GetIndexedHash(filePath string) (string, error) {
-	var h string
-	err := s.db.QueryRow("SELECT body_hash FROM index_state WHERE file_path = ?", filePath).Scan(&h)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return h, err
-}
-
-// SetIndexed records the body hash for a file.
-func (s *SQLiteStore) SetIndexed(filePath, bodyHash string, now float64) error {
-	now = cmp.Or(now, schema.Now())
-	_, err := s.db.Exec(
-		`INSERT INTO index_state (file_path, body_hash, indexed_at) VALUES (?,?,?)
-		 ON CONFLICT(file_path) DO UPDATE SET body_hash=excluded.body_hash, indexed_at=excluded.indexed_at`,
-		filePath, bodyHash, now)
-	return err
 }
 
 // Workspaces lists distinct workspaces.

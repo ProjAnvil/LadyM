@@ -106,7 +106,6 @@ func TestToolsListSchemas(t *testing.T) {
 		"recall": {[]string{"query"}, map[string]propSpec{
 			"query":     {typ: "string"},
 			"top_k":     {typ: "integer", hasDef: true, def: 8},
-			"code_only": {typ: "boolean", hasDef: true, def: false},
 			"workspace": {typ: "string"},
 		}},
 		"remember": {[]string{"content"}, map[string]propSpec{
@@ -124,17 +123,6 @@ func TestToolsListSchemas(t *testing.T) {
 			"workspace":    {typ: "string"},
 			"resources":    {typ: "array", itemsTyp: "string"},
 			"action_class": {typ: "string"},
-		}},
-		"search_code": {[]string{"query"}, map[string]propSpec{
-			"query":     {typ: "string"},
-			"top_k":     {typ: "integer", hasDef: true, def: 10},
-			"workspace": {typ: "string"},
-		}},
-		"index_code": {[]string{"root"}, map[string]propSpec{
-			"root":      {typ: "string"},
-			"force":     {typ: "boolean", hasDef: true, def: false},
-			"languages": {typ: "array", itemsTyp: "string"},
-			"workspace": {typ: "string"},
 		}},
 		"consolidate": {nil, map[string]propSpec{
 			"workspace": {typ: "string"},

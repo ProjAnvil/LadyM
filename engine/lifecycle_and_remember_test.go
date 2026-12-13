@@ -663,12 +663,6 @@ func TestStatsForDefaultsAndTableErrors(t *testing.T) {
 	if st.TotalMemories != 1 {
 		t.Errorf("total = %d, want 1", st.TotalMemories)
 	}
-
-	// a missing projection table surfaces as an error, not a panic
-	backdoorExec(t, eng.Config.DBPath, "DROP TABLE code_symbols")
-	if _, err := eng.Stats(); err == nil {
-		t.Error("Stats with dropped code_symbols table should fail")
-	}
 }
 
 func TestStatsForEdgesTableDropped(t *testing.T) {

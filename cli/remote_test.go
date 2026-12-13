@@ -240,25 +240,12 @@ func TestRemoteRecallNoMatch(t *testing.T) {
 	}
 }
 
-func TestRemoteRecallCodeOnly(t *testing.T) {
-	srv, reqs := fakeRemoteServer(t, func(w http.ResponseWriter, _ string) {
-		jsonOK(w, remoteRecallBody)
-	})
-	if _, err := runCmd(t, recallCmd(), "--server", srv.URL, "--code", "func main"); err != nil {
-		t.Fatalf("remote recall --code: %v", err)
-	}
-	rq := singleReq(t, reqs)
-	if !strings.Contains(rq.body, `"code_only":true`) {
-		t.Errorf("body missing code_only=true: %s", rq.body)
-	}
-}
-
 // ---- stats / forget / link / consolidate ----
 
 func TestRemoteStats(t *testing.T) {
 	srv, reqs := fakeRemoteServer(t, func(w http.ResponseWriter, _ string) {
 		jsonOK(w, `{"total_memories":3,"by_layer":{"L2_semantic":3},"by_type":{"fact":3},`+
-			`"edges":1,"code_symbols":2,"workspaces":["ws1"],"db_path":"/srv/ladym.db",`+
+			`"edges":1,"workspaces":["ws1"],"db_path":"/srv/ladym.db",`+
 			`"avg_tokens_per_memory":10.5}`)
 	})
 	out, err := runCmd(t, statsCmd(), "--server", srv.URL)

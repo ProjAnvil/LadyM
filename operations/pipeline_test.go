@@ -62,14 +62,14 @@ func TestNeighbourCountsFor(t *testing.T) {
 }
 
 func TestTypeBoostForQuery(t *testing.T) {
-	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	m := schema.NewMemory(schema.LayerProcedural, schema.TypePlaybook)
 	if got := TypeBoostForQuery(m, nil, 0.25); got != 0 {
 		t.Errorf("empty query types boost = %v, want 0", got)
 	}
 	if got := TypeBoostForQuery(m, []schema.MemoryType{schema.TypeFact}, 0.25); got != 0 {
 		t.Errorf("non-matching type boost = %v, want 0", got)
 	}
-	if got := TypeBoostForQuery(m, []schema.MemoryType{schema.TypeFact, schema.TypeCodeSymbol}, 0.25); got != 0.25 {
+	if got := TypeBoostForQuery(m, []schema.MemoryType{schema.TypeFact, schema.TypePlaybook}, 0.25); got != 0.25 {
 		t.Errorf("matching type boost = %v, want 0.25", got)
 	}
 }
@@ -93,10 +93,10 @@ func TestRecencyFactorEdgeCases(t *testing.T) {
 func TestActivationScoreComponents(t *testing.T) {
 	cfg := config.Default()
 	w := cfg.Activation
-	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	m := schema.NewMemory(schema.LayerProcedural, schema.TypePlaybook)
 	m.LastAccessAt = 0
 	m.AccessCount = 1
-	score := ActivationScore(m, 0.5, w, map[string]int{m.ID: 3}, []schema.MemoryType{schema.TypeCodeSymbol}, 100)
+	score := ActivationScore(m, 0.5, w, map[string]int{m.ID: 3}, []schema.MemoryType{schema.TypePlaybook}, 100)
 	want := w.Similarity*0.5 +
 		w.Recency*RecencyFactor(0, w.RecencyHalfLifeS, 100) +
 		w.Frequency*math.Log(2) +
@@ -1350,20 +1350,6 @@ func TestRecallTier2DedupLayerFilterAndTruncation(t *testing.T) {
 		if r.Memory.ID == ep.ID {
 			t.Error("layer filter must apply to tier-2 expansions")
 		}
-	}
-}
-
-func TestRecallBacktrackSkipsSymbolWithoutFilePath(t *testing.T) {
-	store, emb := newParityStore(t)
-	cfg := config.ForTesting(t.TempDir())
-	putParityMem(t, store, emb, schema.LayerSemantic, schema.TypeCodeSymbol,
-		"func parseConfig parses toml config files", nil) // no file_path metadata
-	resp, err := Recall(store, emb, "parseConfig config", cfg, "test", 0, nil, nil, 0.3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.TierReached != 2 {
-		t.Errorf("TierReached = %d, want 2", resp.TierReached)
 	}
 }
 

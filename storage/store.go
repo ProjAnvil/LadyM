@@ -5,8 +5,8 @@ import (
 	"github.com/ProjAnvil/LadyM/schema"
 )
 
-// Store is the persistence contract used by engine / operations / layers /
-// code. SQLiteStore is the reference implementation; the interface exists so
+// Store is the persistence contract used by engine / operations / layers.
+// SQLiteStore is the reference implementation; the interface exists so
 // no package outside storage depends on the concrete type or the raw *sql.DB.
 type Store interface {
 	WithContext(context.Context) Store
@@ -79,16 +79,7 @@ type Store interface {
 	// longer exist (legacy pre-FK databases) and returns how many went.
 	SweepDanglingEdges() (int, error)
 
-	// code projections
-	PutCodeSymbol(sym *schema.CodeSymbol) error
-	PutCodeRefs(refs []*schema.CodeRef) error
-	SymbolsForFile(filePath string) ([]*schema.CodeSymbol, error)
-	RefsForSymbol(qualifiedName, direction string) ([]*schema.CodeRef, error)
-	CountCodeSymbols() (int, error)
-
-	// index state / metadata
-	GetIndexedHash(filePath string) (string, error)
-	SetIndexed(filePath, bodyHash string, now float64) error
+	// metadata
 	Workspaces() ([]string, error)
 	GetMeta(key string) (string, error)
 	SetMeta(key, value string) error
@@ -98,14 +89,6 @@ type Store interface {
 	GetUser(username string) (*schema.User, error) // nil when absent
 	DeleteUser(username string) error              // missing username is a no-op
 	ListUsers() ([]*schema.User, error)            // sorted by username
-
-	// Cross-process mutex for code indexing. The SQLite implementation is the
-	// existing flock(<db>.index.lock); it returns the release function. When
-	// the lock is already held it returns an error matching ErrIndexLockHeld
-	// — the user-facing IndexInProgressError type lives in the code package
-	// (code imports storage, so storage cannot reference it) and the caller
-	// performs the translation.
-	TryAcquireIndexLock() (func(), error)
 
 	// Cross-process mutex for System2 worker cycles, so redundant worker
 	// replicas never run the same cycle concurrently (repeat LLM calls, write
@@ -117,13 +100,4 @@ type Store interface {
 	// RebuildVectorIndex resets the vector index at a new dim (engine's
 	// enforceEmbeddingDim on dim change).
 	RebuildVectorIndex(newDim int)
-
-	// The two deletes the code/indexer.go write path needs.
-	DeleteMemoriesByTypeSource(typ, source, workspace string) error // DELETE FROM memories WHERE type=? AND source=? AND workspace=?
-	DeleteSymbolMemories(qualifiedName, workspace string) error     // DELETE FROM memories WHERE type='code_symbol' AND workspace=? AND id IN (SELECT memory_id FROM code_symbols WHERE qualified_name=?)
-	// DeleteCodeArtifactsByFile removes every code artifact of one file
-	// (re-index cleanup, spec §6.4): code_refs touching the file's symbols in
-	// either direction, the code_symbols projection rows, and the code_symbol
-	// memories. SQLite also syncs its in-process vector index.
-	DeleteCodeArtifactsByFile(workspace, filePath string) error
 }

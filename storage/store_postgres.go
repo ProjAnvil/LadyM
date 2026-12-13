@@ -30,19 +30,15 @@ type PostgresStore struct {
 
 var _ Store = (*PostgresStore)(nil)
 
-// indexLockAdvisoryKey is the fixed pg advisory-lock key identifying ladyM's
-// cross-process code-index lock (pg advisory locks take a single bigint; the
-// value is arbitrary but must be stable across processes).
-const indexLockAdvisoryKey int64 = 727274
-
-// schemaSetupAdvisoryKey identifies ladyM's schema-setup lock — distinct from
-// indexLockAdvisoryKey so two processes initialising a fresh database
+// Advisory-lock keys are arbitrary but stable, and the 72727x block is
+// ladyM's. 727274 was the code-index lock; the indexer is gone and the key is
+// left unused so nothing else takes it while an older binary may still run.
+//
+// schemaSetupAdvisoryKey makes two processes initialising a fresh database
 // serialise their CREATE ... IF NOT EXISTS runs instead of racing.
 const schemaSetupAdvisoryKey int64 = 727275
 
-// workerLockAdvisoryKey identifies ladyM's System2 worker-cycle lock —
-// distinct from indexLockAdvisoryKey and schemaSetupAdvisoryKey (keys are
-// arbitrary but stable; the 72727x block is ladyM's).
+// workerLockAdvisoryKey identifies ladyM's System2 worker-cycle lock.
 const workerLockAdvisoryKey int64 = 727276
 
 // pgSchema returns the idempotent schema statements (one per entry — pgx's
@@ -91,32 +87,6 @@ func pgSchema(dim int) []string {
 )`,
 		`CREATE INDEX IF NOT EXISTS idx_edge_src ON edges(src_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_edge_dst ON edges(dst_id)`,
-		`CREATE TABLE IF NOT EXISTS code_symbols (
-    memory_id       TEXT PRIMARY KEY,
-    file_path       TEXT NOT NULL,
-    symbol_kind     TEXT NOT NULL,
-    qualified_name  TEXT NOT NULL,
-    signature       TEXT NOT NULL DEFAULT '',
-    docstring       TEXT NOT NULL DEFAULT '',
-    line_start      INTEGER NOT NULL DEFAULT 0,
-    line_end        INTEGER NOT NULL DEFAULT 0,
-    language        TEXT NOT NULL DEFAULT '',
-    FOREIGN KEY (memory_id) REFERENCES memories(id) ON DELETE CASCADE
-)`,
-		`CREATE INDEX IF NOT EXISTS idx_sym_file ON code_symbols(file_path)`,
-		`CREATE INDEX IF NOT EXISTS idx_sym_qname ON code_symbols(qualified_name)`,
-		`CREATE TABLE IF NOT EXISTS code_refs (
-    src_symbol  TEXT NOT NULL,
-    dst_symbol  TEXT NOT NULL,
-    ref_kind    TEXT NOT NULL DEFAULT 'calls'
-)`,
-		`CREATE INDEX IF NOT EXISTS idx_ref_src ON code_refs(src_symbol)`,
-		`CREATE INDEX IF NOT EXISTS idx_ref_dst ON code_refs(dst_symbol)`,
-		`CREATE TABLE IF NOT EXISTS index_state (
-    file_path   TEXT PRIMARY KEY,
-    body_hash   TEXT NOT NULL,
-    indexed_at  DOUBLE PRECISION NOT NULL
-)`,
 		`CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -174,7 +144,29 @@ func NewPostgresStore(dsn string, dim int) (*PostgresStore, error) {
 	}
 	s := &PostgresStore{dim: dim, pool: &contextPool{Pool: pool}}
 	s.embeddingMigrations = &embeddingMigrations{begin: s.beginMigration}
+	n, err := s.retireCodeIndex()
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	reportCodeIndexPurge(n)
 	return s, nil
+}
+
+// retireCodeIndex purges the removed code indexer's memories the first time
+// this database is opened without the indexer.
+func (s *PostgresStore) retireCodeIndex() (int, error) {
+	done, err := s.GetMeta(codeIndexRetiredKey)
+	if err != nil || done != "" {
+		return 0, err
+	}
+	tx, err := s.beginMemoryTransaction(MemoryBatch{})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.rollback()
+	return purgeCodeIndex(tx, "SELECT "+memoryColsPG+` FROM memories WHERE type IN ($1,$2) ORDER BY id COLLATE "C"`,
+		string(schema.TypeCodeSymbol), string(schema.TypeCodeFile))
 }
 
 // applyPGSchema runs the idempotent schema statements under an exclusive
@@ -582,198 +574,6 @@ func (s *PostgresStore) SweepDanglingEdges() (int, error) {
 	return int(tag.RowsAffected()), nil
 }
 
-// ---- code symbol projections ----
-
-// PutCodeSymbol inserts or updates a code symbol projection.
-func (s *PostgresStore) PutCodeSymbol(sym *schema.CodeSymbol) error {
-	_, err := s.pool.Exec(context.Background(),
-		`INSERT INTO code_symbols (memory_id, file_path, symbol_kind, qualified_name,
-		                           signature, docstring, line_start, line_end, language)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		 ON CONFLICT (memory_id) DO UPDATE SET
-		   file_path=excluded.file_path, symbol_kind=excluded.symbol_kind,
-		   qualified_name=excluded.qualified_name, signature=excluded.signature,
-		   docstring=excluded.docstring, line_start=excluded.line_start,
-		   line_end=excluded.line_end, language=excluded.language`,
-		sym.MemoryID, sym.FilePath, sym.SymbolKind, sym.QualifiedName,
-		sym.Signature, sym.Docstring, sym.LineStart, sym.LineEnd, sym.Language)
-	return err
-}
-
-// PutCodeRefs bulk-inserts cross references atomically: one transaction, so a
-// failure rolls back the whole batch.
-func (s *PostgresStore) PutCodeRefs(refs []*schema.CodeRef) error {
-	if len(refs) == 0 {
-		return nil
-	}
-	ctx := s.pool.context(context.Background())
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	for _, r := range refs {
-		if _, err := tx.Exec(ctx,
-			"INSERT INTO code_refs (src_symbol, dst_symbol, ref_kind) VALUES ($1,$2,$3)",
-			r.SrcSymbol, r.DstSymbol, r.RefKind); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
-}
-
-// SymbolsForFile returns code symbols for a file, ordered by line.
-func (s *PostgresStore) SymbolsForFile(filePath string) ([]*schema.CodeSymbol, error) {
-	rows, err := s.pool.Query(context.Background(),
-		"SELECT memory_id, file_path, symbol_kind, qualified_name, signature, docstring, line_start, line_end, language FROM code_symbols WHERE file_path = $1 ORDER BY line_start",
-		filePath)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []*schema.CodeSymbol
-	for rows.Next() {
-		var sym schema.CodeSymbol
-		if err := rows.Scan(&sym.MemoryID, &sym.FilePath, &sym.SymbolKind, &sym.QualifiedName,
-			&sym.Signature, &sym.Docstring, &sym.LineStart, &sym.LineEnd, &sym.Language); err != nil {
-			return nil, err
-		}
-		out = append(out, &sym)
-	}
-	return out, rows.Err()
-}
-
-// RefsForSymbol returns cross references for a qualified name.
-func (s *PostgresStore) RefsForSymbol(qualifiedName, direction string) ([]*schema.CodeRef, error) {
-	ctx := s.pool.context(context.Background())
-	var out []*schema.CodeRef
-	if direction == "out" || direction == "both" {
-		rows, err := s.pool.Query(ctx, "SELECT src_symbol, dst_symbol, ref_kind FROM code_refs WHERE src_symbol = $1", qualifiedName)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r schema.CodeRef
-			if err := rows.Scan(&r.SrcSymbol, &r.DstSymbol, &r.RefKind); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, &r)
-		}
-		rows.Close()
-	}
-	if direction == "in" || direction == "both" {
-		rows, err := s.pool.Query(ctx, "SELECT src_symbol, dst_symbol, ref_kind FROM code_refs WHERE dst_symbol = $1", qualifiedName)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var r schema.CodeRef
-			if err := rows.Scan(&r.SrcSymbol, &r.DstSymbol, &r.RefKind); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, &r)
-		}
-		rows.Close()
-	}
-	return out, nil
-}
-
-// CountCodeSymbols returns the number of code symbol projections.
-func (s *PostgresStore) CountCodeSymbols() (int, error) {
-	var n int
-	err := s.pool.QueryRow(context.Background(), "SELECT COUNT(*) FROM code_symbols").Scan(&n)
-	return n, err
-}
-
-// DeleteMemoriesByTypeSource deletes memories matching type+source+workspace
-// (code indexer re-index write path).
-func (s *PostgresStore) DeleteMemoriesByTypeSource(typ, source, workspace string) error {
-	return s.deleteCodeMemories("SELECT "+memoryColsPG+" FROM memories WHERE type=$1 AND source=$2 AND workspace=$3", typ, source, workspace)
-}
-
-// DeleteSymbolMemories deletes the code_symbol memories projecting the given
-// qualified name (code indexer re-index write path).
-func (s *PostgresStore) DeleteSymbolMemories(qualifiedName, workspace string) error {
-	return s.deleteCodeMemories(
-		"SELECT "+memoryColsPG+" FROM memories WHERE type = $1 AND workspace = $2 AND id IN (SELECT memory_id FROM code_symbols WHERE qualified_name = $3)",
-		string(schema.TypeCodeSymbol), workspace, qualifiedName)
-}
-
-func (s *PostgresStore) deleteCodeMemories(query string, args ...any) error {
-	tx, err := s.beginMemoryTransaction(MemoryBatch{})
-	if err != nil {
-		return err
-	}
-	defer tx.rollback()
-	memories, err := tx.queryMemories(query, args...)
-	if err != nil {
-		return err
-	}
-	if err := deleteRoots(tx, memories); err != nil {
-		return err
-	}
-	return tx.commit()
-}
-
-// DeleteCodeArtifactsByFile removes every code artifact of one file
-// (re-index cleanup, spec §6.4): code_refs touching the file's symbols in
-// either direction, the code_symbols projection rows, and the code_symbol
-// memories. The refs delete must run before the code_symbols delete it
-// subqueries. No vector index sync is needed: VectorSearch reads the table.
-func (s *PostgresStore) DeleteCodeArtifactsByFile(workspace, filePath string) error {
-	ctx := s.pool.context(context.Background())
-	tx, err := s.beginMemoryTransaction(MemoryBatch{})
-	if err != nil {
-		return err
-	}
-	defer tx.rollback()
-	if _, err := tx.tx.Exec(ctx,
-		`DELETE FROM code_refs
-		  WHERE src_symbol IN (SELECT qualified_name FROM code_symbols WHERE file_path = $1)
-		     OR dst_symbol IN (SELECT qualified_name FROM code_symbols WHERE file_path = $1)`,
-		filePath); err != nil {
-		return err
-	}
-	memories, err := tx.queryMemories("SELECT "+memoryColsPG+" FROM memories WHERE type=$1 AND source=$2 AND workspace=$3",
-		string(schema.TypeCodeSymbol), filePath, workspace)
-	if err != nil {
-		return err
-	}
-	if err := deleteRoots(tx, memories); err != nil {
-		return err
-	}
-	if _, err := tx.tx.Exec(ctx,
-		"DELETE FROM code_symbols WHERE file_path = $1", filePath); err != nil {
-		return err
-	}
-	return tx.commit()
-}
-
-// ---- index_state ----
-
-// GetIndexedHash returns the recorded body hash for a file, or "".
-func (s *PostgresStore) GetIndexedHash(filePath string) (string, error) {
-	var h string
-	err := s.pool.QueryRow(context.Background(),
-		"SELECT body_hash FROM index_state WHERE file_path = $1", filePath).Scan(&h)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return h, err
-}
-
-// SetIndexed records the body hash for a file.
-func (s *PostgresStore) SetIndexed(filePath, bodyHash string, now float64) error {
-	now = cmp.Or(now, schema.Now())
-	_, err := s.pool.Exec(context.Background(),
-		`INSERT INTO index_state (file_path, body_hash, indexed_at) VALUES ($1,$2,$3)
-		 ON CONFLICT (file_path) DO UPDATE SET body_hash=excluded.body_hash, indexed_at=excluded.indexed_at`,
-		filePath, bodyHash, now)
-	return err
-}
-
 // Workspaces lists distinct workspaces.
 func (s *PostgresStore) Workspaces() ([]string, error) {
 	rows, err := s.pool.Query(context.Background(), "SELECT DISTINCT workspace FROM memories ORDER BY workspace")
@@ -865,15 +665,6 @@ func (s *PostgresStore) ListUsers() ([]*schema.User, error) {
 		out = append(out, &u)
 	}
 	return out, rows.Err()
-}
-
-// ---- cross-process index lock (pg advisory lock) ----
-
-// TryAcquireIndexLock takes the cross-process code-index lock as a pg
-// advisory lock. Contention fails fast with ErrIndexLockHeld — callers do not
-// queue.
-func (s *PostgresStore) TryAcquireIndexLock() (func(), error) {
-	return s.tryAdvisoryLock(indexLockAdvisoryKey, ErrIndexLockHeld)
 }
 
 // TryAcquireWorkerLock takes the cross-process System2 worker-cycle lock as a

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -174,12 +173,10 @@ func TestCallAllTools(t *testing.T) {
 		t.Fatalf("remember wrong-typed tags: %v", err)
 	}
 
-	// recall (non-code) with wrong-typed args (covers getStr/getInt/getBool
-	// default branches).
+	// recall with wrong-typed args (covers getStr/getInt default branches).
 	out, err = s.call("recall", map[string]any{
 		"query":     "pluto vexillology hypercube",
 		"top_k":     "not-a-number",
-		"code_only": "not-a-bool",
 		"workspace": 7,
 	})
 	if err != nil {
@@ -216,13 +213,6 @@ func TestCallAllTools(t *testing.T) {
 		t.Errorf("no recall result with source %q", "test-suite")
 	}
 
-	// recall with code_only=true routes through SearchCode.
-	if _, err := s.call("recall", map[string]any{
-		"query": "anything", "code_only": true,
-	}); err != nil {
-		t.Fatalf("recall code_only: %v", err)
-	}
-
 	// record_event.
 	out, err = s.call("record_event", map[string]any{
 		"agent": "tester", "action": "cover",
@@ -241,51 +231,6 @@ func TestCallAllTools(t *testing.T) {
 	}
 	if ev.ID == "" || !strings.Contains(ev.Layer, "episodic") {
 		t.Errorf("record_event returned %q", out)
-	}
-
-	// index_code over a tiny Go file, then search_code finds it.
-	srcDir := t.TempDir()
-	goFile := filepath.Join(srcDir, "widget.go")
-	if err := os.WriteFile(goFile, []byte("package widget\n\n// Frobnicator frobs.\nfunc Frobnicator() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err = s.call("index_code", map[string]any{
-		"root": srcDir, "force": true,
-		"languages": []any{"go", 9}, // mixed list covers the skip branch
-		"workspace": "codews",
-	})
-	if err != nil {
-		t.Fatalf("index_code: %v", err)
-	}
-	var idx struct {
-		FilesIndexed   int `json:"files_indexed"`
-		SymbolsWritten int `json:"symbols_written"`
-	}
-	if err := json.Unmarshal([]byte(out), &idx); err != nil {
-		t.Fatalf("index_code output not JSON: %v (%q)", err, out)
-	}
-	if idx.FilesIndexed == 0 || idx.SymbolsWritten == 0 {
-		t.Errorf("index_code indexed nothing: %q", out)
-	}
-
-	out, err = s.call("search_code", map[string]any{
-		"query": "Frobnicator", "top_k": 5, "workspace": "codews",
-	})
-	if err != nil {
-		t.Fatalf("search_code: %v", err)
-	}
-	var sc struct {
-		Results []struct {
-			Memory struct {
-				Summary string `json:"summary"`
-			} `json:"memory"`
-		} `json:"results"`
-	}
-	if err := json.Unmarshal([]byte(out), &sc); err != nil {
-		t.Fatalf("search_code output not JSON: %v (%q)", err, out)
-	}
-	if len(sc.Results) == 0 {
-		t.Error("search_code found no results after index_code")
 	}
 
 	// consolidate: promotes the recorded episodic event (heuristic mode).
@@ -356,18 +301,10 @@ func TestCallEngineErrors(t *testing.T) {
 	}
 	s := &server{eng: eng, cfg: cfg}
 
-	// index_code only errors once it actually writes, so give it a real file.
-	idxDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(idxDir, "x.go"), []byte("package x\nfunc X() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	calls := map[string]map[string]any{
 		"recall":       {"query": "x"},
 		"remember":     {"content": "some real fact worth storing"},
 		"record_event": {"agent": "a", "action": "b"},
-		"search_code":  {"query": "x"},
-		"index_code":   {"root": idxDir},
 		"consolidate":  {},
 		"stats":        {},
 		"link":         {"src": "a", "dst": "b"},

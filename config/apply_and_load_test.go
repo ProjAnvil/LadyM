@@ -1,6 +1,7 @@
 package config
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -470,11 +471,6 @@ func TestApplyTomlNestedSections(t *testing.T) {
 			"min_episodes_to_trigger": int64(5), "dedup_similarity_threshold": 0.7,
 			"unknown_cons": 1,
 		},
-		"code_index": map[string]any{
-			"max_body_lines_per_symbol": int64(50), "respect_gitignore": false,
-			"extra_ignore_globs": []any{"a", "b"}, "languages": []any{"go"},
-			"unknown_ci": 1,
-		},
 		"system2": map[string]any{
 			"enabled": true, "interval_s": int64(60), "min_episodes_to_run": int64(2),
 			"max_consecutive_errors": int64(3), "l5_cluster_similarity": 0.5,
@@ -497,12 +493,6 @@ func TestApplyTomlNestedSections(t *testing.T) {
 	if cfg.Consolidate.MinEpisodesToTrigger != 5 || cfg.Consolidate.DedupSimilarityThreshold != 0.7 {
 		t.Errorf("consolidate wrong: %+v", cfg.Consolidate)
 	}
-	if cfg.CodeIndex.MaxBodyLinesPerSymbol != 50 || cfg.CodeIndex.RespectGitignore != false {
-		t.Errorf("code_index wrong: %+v", cfg.CodeIndex)
-	}
-	if len(cfg.CodeIndex.ExtraIgnoreGlobs) != 2 || len(cfg.CodeIndex.Languages) != 1 {
-		t.Errorf("code_index slices wrong: %+v", cfg.CodeIndex)
-	}
 	if !cfg.System2.Enabled || cfg.System2.IntervalS != 60 || cfg.System2.L6HorizonS != 50.0 {
 		t.Errorf("system2 wrong: %+v", cfg.System2)
 	}
@@ -512,8 +502,42 @@ func TestApplyTomlNestedSections(t *testing.T) {
 	// non-table section values are ignored
 	applyToml(cfg, map[string]any{
 		"activation": "x", "recall": "x", "consolidate": "x",
-		"code_index": "x", "system2": "x", "attention": "x",
+		"system2": "x", "attention": "x",
 	})
+}
+
+// TestLoadCodeIndexTableWarnsNotCrashes: a [code_index] table in a config
+// file is still accepted (the loader must not crash), but LadyM no longer
+// indexes codebases — the loader prints a specific warning and otherwise
+// ignores the block.
+func TestLoadCodeIndexTableWarnsNotCrashes(t *testing.T) {
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	cfg, loadErr := FromFile(writeToml(t, `
+[code_index]
+max_body_lines_per_symbol = 50
+respect_gitignore = false
+languages = ["go"]
+`))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = old
+	out, _ := io.ReadAll(r)
+	if loadErr != nil {
+		t.Fatalf("config with [code_index] must still load: %v", loadErr)
+	}
+	if cfg == nil {
+		t.Fatal("cfg is nil")
+	}
+	const want = "WARNING: ignoring [code_index]: LadyM no longer indexes codebases; code structure comes from SCV\n"
+	if !strings.Contains(string(out), want) {
+		t.Errorf("expected the [code_index] removal warning, got: %q", out)
+	}
 }
 
 // ---------------------------------------------------------------------------

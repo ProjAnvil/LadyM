@@ -116,10 +116,9 @@ class AsyncLadymClient:
         query: str,
         top_k: int | None = None,
         workspace: str | None = None,
-        code_only: bool | None = None,
     ) -> Any:
         return await self._call(
-            "recall", query=query, top_k=top_k, workspace=workspace, code_only=code_only
+            "recall", query=query, top_k=top_k, workspace=workspace
         )
 
     async def remember(
@@ -150,27 +149,6 @@ class AsyncLadymClient:
             outcome=outcome,
             tags=tags,
             workspace=workspace,
-        )
-
-    async def search_code(
-        self,
-        query: str,
-        top_k: int | None = None,
-        workspace: str | None = None,
-    ) -> Any:
-        return await self._call(
-            "search_code", query=query, top_k=top_k, workspace=workspace
-        )
-
-    async def index_code(
-        self,
-        root: str,
-        force: bool | None = None,
-        languages: list[str] | None = None,
-        workspace: str | None = None,
-    ) -> Any:
-        return await self._call(
-            "index_code", root=root, force=force, languages=languages, workspace=workspace
         )
 
     async def consolidate(self, workspace: str | None = None) -> Any:

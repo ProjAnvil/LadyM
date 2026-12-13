@@ -7,7 +7,7 @@ import (
 	"github.com/ProjAnvil/LadyM/schema"
 )
 
-func TestBulkIndexPreservesAllDeletedSources(t *testing.T) {
+func TestBulkDeletePreservesAllDeletedSources(t *testing.T) {
 	runStoreBackends(t, func(t *testing.T, s Store) {
 		child := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
 		suitePutMemory(t, s, child, nil)
@@ -21,8 +21,8 @@ func TestBulkIndexPreservesAllDeletedSources(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := s.DeleteMemoriesByTypeSource(string(schema.TypeCodeSymbol), "shared.go", child.Workspace); err != nil {
-			t.Fatal(err)
+		if n, err := repurgeCodeIndex(t, s); err != nil || n != 2 {
+			t.Fatalf("purge deleted %d, %v; want 2", n, err)
 		}
 		got, err := s.GetMemory(child.ID)
 		if err != nil {

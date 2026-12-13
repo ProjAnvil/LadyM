@@ -4,11 +4,11 @@ package storage
 
 // Remaining error branches of the SQLite store's construction and write
 // paths: NewStore's WAL-enable failure and embedding-migration failure on a
-// read-only database, SweepDanglingEdges on a closed connection, and
-// DeleteCodeArtifactsByFile's per-statement error branches (refs delete,
-// id query, row scan, symbols delete, memories delete) induced by dropping
-// or shadowing the underlying tables behind the store's back — the same
-// "break the schema" pattern as store_errors_test.go, applied per branch.
+// read-only database, SweepDanglingEdges on a closed connection, and the
+// code-index purge's per-statement error branches (marker read, candidates
+// query, row scan, memories delete) induced by dropping or shadowing the
+// underlying tables behind the store's back — the same "break the schema"
+// pattern as store_errors_test.go, applied per branch.
 
 import (
 	"strings"
@@ -79,89 +79,66 @@ func TestSweepDanglingEdgesOnClosedDB(t *testing.T) {
 	}
 }
 
-// ---- DeleteCodeArtifactsByFile per-statement error branches ----
-//
-// Each test breaks exactly one schema object so the failure pins a specific
-// statement of the function, mirroring the pipeline order refs delete → id
-// query/scan → symbols delete → memories delete.
+// ---- retireCodeIndex per-statement error branches ----
 
-// TestDeleteCodeArtifactsRefsDeleteFails: without code_refs the very first
-// DELETE fails.
-func TestDeleteCodeArtifactsRefsDeleteFails(t *testing.T) {
+// TestRetireCodeIndexMarkerReadFails: without the meta table the marker
+// lookup fails, and the purge reports it instead of assuming "not purged".
+func TestRetireCodeIndexMarkerReadFails(t *testing.T) {
 	s := openTestStore(t)
-	if _, err := s.db.Exec("DROP TABLE code_refs"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE meta"); err != nil {
 		t.Fatal(err)
 	}
-	err := s.DeleteCodeArtifactsByFile("ws", "svc.py")
-	if err == nil || !strings.Contains(err.Error(), "code_refs") {
-		t.Fatalf("err = %v, want code_refs delete failure", err)
+	_, err := s.retireCodeIndex()
+	if err == nil || !strings.Contains(err.Error(), "meta") {
+		t.Fatalf("err = %v, want meta lookup failure", err)
 	}
 }
 
-// TestDeleteCodeArtifactsIdQueryFails: the refs delete does not touch
-// memories, so it succeeds; the id-collection query then fails with memories
-// dropped.
-func TestDeleteCodeArtifactsIdQueryFails(t *testing.T) {
+// TestRetireCodeIndexCandidatesQueryFails: the memories table is gone, so
+// the candidate query fails.
+func TestRetireCodeIndexCandidatesQueryFails(t *testing.T) {
 	s := openTestStore(t)
 	if _, err := s.db.Exec("DROP TABLE memories"); err != nil {
 		t.Fatal(err)
 	}
-	err := s.DeleteCodeArtifactsByFile("ws", "svc.py")
+	if _, err := s.db.Exec("DELETE FROM meta WHERE key=?", codeIndexRetiredKey); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.retireCodeIndex()
 	if err == nil || !strings.Contains(err.Error(), "memories") {
 		t.Fatalf("err = %v, want memories query failure", err)
 	}
 }
 
-// TestDeleteCodeArtifactsIdScanFails: a view named memories whose id column
-// is NULL makes the id-collection query return a row whose scan into string
-// fails (the PRIMARY KEY column itself cannot be NULL, so the view simulates
-// externally corrupted data).
-func TestDeleteCodeArtifactsIdScanFails(t *testing.T) {
+// TestRetireCodeIndexCandidatesScanFails: a view named memories whose id
+// column is NULL makes the candidate query return a row whose id fails to
+// scan into a string (the PRIMARY KEY column itself cannot be NULL, so the
+// view simulates externally corrupted data).
+func TestRetireCodeIndexCandidatesScanFails(t *testing.T) {
 	s := openTestStore(t)
+	if err := s.PutMemory(schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol), nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.Exec("ALTER TABLE memories RENAME TO memories_real"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(
-		"CREATE TABLE mem_fake (nid INTEGER, mtype TEXT, msource TEXT, mworkspace TEXT)"); err != nil {
+	if _, err := s.db.Exec(`CREATE VIEW memories AS SELECT
+		NULL AS id, layer, type, content, summary, tags, metadata, source, workspace,
+		created_at, updated_at, last_access_at, access_count, activation, content_hash
+		FROM memories_real`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(
-		"CREATE VIEW memories AS SELECT NULL AS id, mtype AS type, msource AS source, mworkspace AS workspace FROM mem_fake"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(
-		"INSERT INTO mem_fake VALUES (1, ?, 'svc.py', 'ws')", string(schema.TypeCodeSymbol)); err != nil {
-		t.Fatal(err)
-	}
-	err := s.DeleteCodeArtifactsByFile("ws", "svc.py")
+	_, err := repurgeCodeIndex(t, s)
 	if err == nil || !strings.Contains(err.Error(), "NULL") {
 		t.Fatalf("err = %v, want a NULL-to-string scan failure", err)
 	}
 }
 
-// TestDeleteCodeArtifactsSymbolsDeleteFails: a view named code_symbols keeps
-// the refs-delete subquery working but rejects the projection DELETE.
-func TestDeleteCodeArtifactsSymbolsDeleteFails(t *testing.T) {
-	s := openTestStore(t)
-	if _, err := s.db.Exec("ALTER TABLE code_symbols RENAME TO code_symbols_real"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(
-		"CREATE VIEW code_symbols AS SELECT memory_id, file_path, symbol_kind, qualified_name FROM code_symbols_real"); err != nil {
-		t.Fatal(err)
-	}
-	err := s.DeleteCodeArtifactsByFile("ws", "svc.py")
-	if err == nil || !strings.Contains(err.Error(), "code_symbols") {
-		t.Fatalf("err = %v, want code_symbols delete failure", err)
-	}
-}
-
-// TestDeleteCodeArtifactsMemoriesDeleteFails rejects a real source deletion
-// and proves the projection cleanup is rolled back with it.
-func TestDeleteCodeArtifactsMemoriesDeleteFails(t *testing.T) {
+// TestRetireCodeIndexMemoriesDeleteFails rejects the delete and proves the
+// marker is rolled back with it, so the next open retries and succeeds.
+func TestRetireCodeIndexMemoriesDeleteFails(t *testing.T) {
 	s := openTestStore(t)
 	m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
-	m.Workspace, m.Source = "ws", "svc.py"
 	if err := s.PutMemory(m, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -169,8 +146,19 @@ func TestDeleteCodeArtifactsMemoriesDeleteFails(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT,'memories delete failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	err := s.DeleteCodeArtifactsByFile("ws", "svc.py")
-	if err == nil || !strings.Contains(err.Error(), "memories") {
+	if _, err := repurgeCodeIndex(t, s); err == nil || !strings.Contains(err.Error(), "memories delete failure") {
 		t.Fatalf("err = %v, want memories delete failure", err)
+	}
+	if got, _ := s.GetMemory(m.ID); got == nil {
+		t.Fatal("failed purge removed the memory")
+	}
+	if marked, _ := s.GetMeta(codeIndexRetiredKey); marked != "" {
+		t.Fatalf("marker = %q after a failed purge, want unset", marked)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER fail_source_delete"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.retireCodeIndex(); err != nil || n != 1 {
+		t.Fatalf("retry after failure deleted %d, %v; want 1", n, err)
 	}
 }

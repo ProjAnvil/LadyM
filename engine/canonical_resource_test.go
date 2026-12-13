@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ProjAnvil/LadyM/operations"
@@ -70,6 +71,61 @@ func TestCanonicalResourceNoFuzzyMergeRecall(t *testing.T) {
 				t.Fatalf("unknown spaced path %q must use marked fallback: %+v %v", name, got, err)
 			}
 		})
+	}
+}
+
+// LadyM no longer indexes code, so "memory about code" is an operation
+// recorded against an SCV node key with path identity, found again by that
+// exact key. SCV puts the parameter list in a key, which makes a changed
+// signature a different entity: it must fall back, never resolve to the old
+// one by similarity.
+func TestRecallOperationsResolvesSCVNodeKeys(t *testing.T) {
+	eng := newTestEngine(t)
+	sc := eng.Scope("scv")
+	const (
+		method           = `fn:engine.Engine#Recall(query string, topK int, workspace string)`
+		changedSignature = `fn:engine.Engine#Recall(query string, topK int)`
+		function         = `fn:operations#InferQueryTypes(query string)`
+	)
+	record := func(key string, path bool) *schema.Memory {
+		t.Helper()
+		meta := map[string]any{}
+		if path {
+			meta["resource_identity"] = "path"
+		}
+		ep, err := sc.RecordOperation(OperationEvent{Agent: "codex", Action: "refactor",
+			Observation: "narrowed the signature", Outcome: "success", Resources: []string{key}, Metadata: meta})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ep
+	}
+	first := record(method, true)
+	second := record(method, true)
+	fn := record(function, true)
+	record("ladym.db", false)
+
+	for key, want := range map[string][]*schema.Memory{method: {first, second}, function: {fn}} {
+		got, err := sc.RecallOperations(OperationsQuery{Resource: key})
+		if err != nil || got.Fallback || got.Resource == nil || got.Resource.Type != schema.TypeResource ||
+			got.Resource.MetaString("resource_identity") != "path" || got.Resource.Content != key {
+			t.Fatalf("recall by SCV key %q: %+v %v", key, got, err)
+		}
+		if len(got.Items) != len(want) {
+			t.Fatalf("recall by SCV key %q: %d items, want %d", key, len(got.Items), len(want))
+		}
+		for _, it := range got.Items {
+			if !slices.ContainsFunc(want, func(m *schema.Memory) bool { return m.ID == it.Memory.ID }) {
+				t.Errorf("recall by SCV key %q returned an operation of another entity: %s", key, it.Memory.ID)
+			}
+		}
+	}
+
+	for _, key := range []string{changedSignature, strings.ToUpper(method)} {
+		got, err := sc.RecallOperations(OperationsQuery{Resource: key})
+		if err != nil || !got.Fallback || got.Resource != nil {
+			t.Errorf("unknown SCV key %q must fall back, got %+v %v", key, got, err)
+		}
 	}
 }
 

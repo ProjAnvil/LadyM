@@ -245,62 +245,6 @@ func TestSemanticPutFactEmbedderFailure(t *testing.T) {
 	}
 }
 
-func TestSemanticPutCodeFile(t *testing.T) {
-	s := NewSemanticMemory(newTestStore(t), newTestEmbedder(), "ws")
-
-	m, err := s.PutCodeFile("pkg/foo.go", "does foo things", "go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Content != "pkg/foo.go: does foo things" {
-		t.Errorf("Content = %q", m.Content)
-	}
-	if len(m.Tags) != 2 || m.Tags[0] != "code" || m.Tags[1] != "go" {
-		t.Errorf("Tags = %v, want [code go]", m.Tags)
-	}
-	if got := m.MetaString("file_path"); got != "pkg/foo.go" {
-		t.Errorf("meta file_path = %q", got)
-	}
-	if m.Source != "pkg/foo.go" {
-		t.Errorf("Source = %q, want file path", m.Source)
-	}
-
-	// No language: only the "code" tag.
-	m2, err := s.PutCodeFile("readme.md", "docs", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m2.Tags) != 1 || m2.Tags[0] != "code" {
-		t.Errorf("Tags = %v, want [code]", m2.Tags)
-	}
-
-	// Long summaries are truncated to 120 runes.
-	m3, err := s.PutCodeFile("big.go", strings.Repeat("y", 200), "go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len([]rune(m3.Summary)) != 120 {
-		t.Errorf("Summary length = %d runes, want 120", len([]rune(m3.Summary)))
-	}
-}
-
-func TestSemanticPutCodeFileStoreFailure(t *testing.T) {
-	store, dbPath := newTestStoreWithPath(t)
-	s := NewSemanticMemory(store, newTestEmbedder(), "ws")
-	backdoorExec(t, dbPath, "DROP TABLE memories")
-	if _, err := s.PutCodeFile("f.go", "s", "go"); err == nil {
-		t.Error("PutCodeFile should fail when the memories table is gone")
-	}
-}
-
-func TestSemanticPutCodeFileEmbedderFailure(t *testing.T) {
-	boom := errors.New("embed boom")
-	s := NewSemanticMemory(newTestStore(t), &failingEmbedder{dim: 16, err: boom}, "ws")
-	if _, err := s.PutCodeFile("f.go", "s", "go"); !errors.Is(err, boom) {
-		t.Errorf("PutCodeFile err = %v, want embed boom", err)
-	}
-}
-
 // ---- procedural memory ----
 
 func TestProceduralPutPlaybook(t *testing.T) {

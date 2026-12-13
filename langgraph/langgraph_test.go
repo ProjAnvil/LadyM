@@ -3,8 +3,6 @@
 package langgraph
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -31,14 +29,14 @@ func TestCreateToolsRecallAndRemember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) != 3 {
-		t.Fatalf("got %d tools, want 3", len(tools))
+	if len(tools) != 2 {
+		t.Fatalf("got %d tools, want 2", len(tools))
 	}
 	byName := map[string]int{}
 	for _, tl := range tools {
 		byName[tl.Name()] = 1
 	}
-	for _, want := range []string{"recall_memory", "remember_fact", "search_code"} {
+	for _, want := range []string{"recall_memory", "remember_fact"} {
 		if byName[want] == 0 {
 			t.Fatalf("missing tool %s", want)
 		}
@@ -69,20 +67,6 @@ func TestCreateToolsRecallAndRemember(t *testing.T) {
 		}
 		if !strings.Contains(res.Content, "green tea") {
 			t.Fatalf("recall_memory content = %q", res.Content)
-		}
-	}
-
-	// search_code on an empty index returns the no-hits marker.
-	for _, tl := range tools {
-		if tl.Name() != "search_code" {
-			continue
-		}
-		res, err := tl.Invoke(t.Context(), map[string]any{"query": "anything"})
-		if err != nil {
-			t.Fatalf("search_code: %v", err)
-		}
-		if res.Content != "(no hits)" {
-			t.Fatalf("search_code content = %q, want (no hits)", res.Content)
 		}
 	}
 }
@@ -191,37 +175,6 @@ func TestCreateToolsDefaultsAndRecallNoHits(t *testing.T) {
 	}
 }
 
-func TestCreateToolsSearchCodeHits(t *testing.T) {
-	eng := newTestEngine(t)
-	dir := t.TempDir()
-	src := `def hash_password(password: str) -> str:
-    """Hash a plaintext password."""
-    return "hashed:" + password
-`
-	if err := os.WriteFile(filepath.Join(dir, "service.py"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := eng.IndexCode(dir, false, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	tools, err := CreateTools(eng, "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tl := range tools {
-		if tl.Name() != "search_code" {
-			continue
-		}
-		res, err := tl.Invoke(t.Context(), map[string]any{"query": "hash password", "top_k": 5})
-		if err != nil {
-			t.Fatalf("search_code: %v", err)
-		}
-		if !strings.Contains(res.Content, "hash_password") || !strings.Contains(res.Content, " :: ") {
-			t.Fatalf("search_code content = %q", res.Content)
-		}
-	}
-}
-
 func TestCreateToolsEngineErrors(t *testing.T) {
 	eng, err := engine.New(config.ForTesting(t.TempDir()))
 	if err != nil {
@@ -237,7 +190,6 @@ func TestCreateToolsEngineErrors(t *testing.T) {
 	argsByTool := map[string]map[string]any{
 		"recall_memory": {"query": "anything"},
 		"remember_fact": {"content": "a durable fact about coverage testing"},
-		"search_code":   {"query": "anything"},
 	}
 	for _, tl := range tools {
 		if _, err := tl.Invoke(t.Context(), argsByTool[tl.Name()]); err == nil {

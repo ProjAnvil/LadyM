@@ -61,6 +61,15 @@ def test_unknown_tool_raises_ladym_error(client):
         client.call_tool("nope", {})
 
 
+def test_removed_code_tools_are_unknown(client):
+    # search_code/index_code were removed from the server (LadyM#1): the fake
+    # server must reject them like any other unknown tool name.
+    with pytest.raises(LadymError, match="unknown tool"):
+        client.call_tool("search_code", {})
+    with pytest.raises(LadymError, match="unknown tool"):
+        client.call_tool("index_code", {})
+
+
 def test_list_tools(client):
     names = client.list_tools()
     assert "recall" in names

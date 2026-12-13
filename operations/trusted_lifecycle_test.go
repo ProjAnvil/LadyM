@@ -87,7 +87,6 @@ func TestConsolidateTypedOffline(t *testing.T) {
 		want    Action
 	}{
 		{"resource", schema.TypeResource, "candidate", nil, ActionAdd},
-		{"code", schema.TypeCodeFile, "candidate", nil, ActionAdd},
 		{"similar", schema.TypeFact, "different", nil, ActionAdd},
 		{"exact", schema.TypeFact, "candidate", nil, ActionNoop},
 		{"retired", schema.TypeFact, "candidate", map[string]any{"superseded": true}, ActionAdd},
@@ -207,7 +206,6 @@ func TestConsolidateExactLookupExcludesIneligible(t *testing.T) {
 		{"stale", schema.LayerSemantic, schema.TypeNote, "test", map[string]any{"knowledge_status": "stale"}},
 		{"rejected", schema.LayerSemantic, schema.TypeFact, "test", map[string]any{"knowledge_status": "rejected"}},
 		{"missing evidence", schema.LayerSemantic, schema.TypeFact, "test", map[string]any{"evidence_missing": true}},
-		{"code", schema.LayerSemantic, schema.TypeCodeFile, "test", nil},
 		{"resource", schema.LayerSemantic, schema.TypeResource, "test", nil},
 		{"other workspace", schema.LayerSemantic, schema.TypeFact, "other", nil},
 		{"other layer", schema.LayerProcedural, schema.TypeNote, "test", nil},

@@ -8,11 +8,8 @@
 package api_test
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,7 +37,6 @@ type failStore struct {
 	putMemoryErr     error
 	putEdgeErr       error
 	episodicErr      error
-	tryLockErr       error
 }
 
 func (s *failStore) GetMemory(id string) (*schema.Memory, error) {
@@ -83,13 +79,6 @@ func (s *failStore) ListUsers() ([]*schema.User, error) {
 		return nil, s.listUsersErr
 	}
 	return s.Store.ListUsers()
-}
-
-func (s *failStore) TryAcquireIndexLock() (func(), error) {
-	if s.tryLockErr != nil {
-		return nil, s.tryLockErr
-	}
-	return s.Store.TryAcquireIndexLock()
 }
 
 func (s *failStore) DeleteUser(username string) error {
@@ -171,9 +160,9 @@ func TestDescribeAuth(t *testing.T) {
 	}
 }
 
-// engineError mapping: a generic store failure is a 500; an
-// IndexInProgressError (user-actionable: another index run holds the lock)
-// is a 400.
+// engineError mapping: a generic store failure is a 500 with the error
+// message (the 400 branch is the *config.ConfigError path, covered by
+// TestConsolidateNumericConfigErrorReturns400).
 func TestEngineErrorMapping(t *testing.T) {
 	// Generic engine failure -> 500 with the error message.
 	h := newFailHandler(t, nil, &failStore{countErr: errBoom})
@@ -183,22 +172,6 @@ func TestEngineErrorMapping(t *testing.T) {
 	}
 	if m := decodeBody(t, rec); !strings.Contains(m["error"].(string), errBoom.Error()) {
 		t.Errorf("500 body should carry the engine error: %v", m)
-	}
-
-	// Index lock held -> 400 (client-actionable, mirrors the MCP error class).
-	eng, cfg := newTestEngine(t, nil)
-	release, err := eng.Store.TryAcquireIndexLock()
-	if err != nil {
-		t.Fatalf("TryAcquireIndexLock: %v", err)
-	}
-	defer release()
-	h2 := api.NewHandler(eng, cfg)
-	rec = do(t, h2, "/api/index_code", "", "", `{"root": "."}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("index_code with lock held: %d, want 400 (%s)", rec.Code, rec.Body.String())
-	}
-	if m := decodeBody(t, rec); !strings.Contains(m["error"].(string), "index") {
-		t.Errorf("400 body should mention the index in progress: %v", m)
 	}
 }
 
@@ -237,51 +210,6 @@ func TestRememberGatedNoiseHTTP(t *testing.T) {
 	}
 	if reason, _ := m["reason"].(string); reason == "" {
 		t.Errorf("gated response missing reason: %v", m)
-	}
-}
-
-// /api/recall with code_only=true routes to SearchCode over the code-symbol
-// projections instead of the layered memory recall.
-func TestRecallCodeOnly(t *testing.T) {
-	h := newTestHandler(t, nil)
-	root := t.TempDir()
-	src := "package main\n\nfunc QuixoticZeppelin() int { return 42 }\n\nfunc main() {}\n"
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(map[string]any{"root": root})
-	if rec := do(t, h, "/api/index_code", "", "", string(body)); rec.Code != 200 {
-		t.Fatalf("index_code: %d %s", rec.Code, rec.Body.String())
-	}
-
-	rec := do(t, h, "/api/recall", "", "", `{"query": "QuixoticZeppelin", "code_only": true}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("recall code_only: %d %s", rec.Code, rec.Body.String())
-	}
-	m := decodeBody(t, rec)
-	results, _ := m["results"].([]any)
-	found := false
-	for _, r := range results {
-		rm, _ := r.(map[string]any)["memory"].(map[string]any)
-		if rm != nil && strings.Contains(rm["summary"].(string), "QuixoticZeppelin") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("code_only recall did not find the indexed symbol: %v", m)
-	}
-}
-
-// An index-lock acquisition failure that is not "already held" (e.g. the
-// store is broken) is a generic engine error -> 500.
-func TestIndexCodeStoreError(t *testing.T) {
-	h := newFailHandler(t, nil, &failStore{tryLockErr: errBoom})
-	rec := do(t, h, "/api/index_code", "", "", `{"root": "."}`)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("index_code with broken lock: %d, want 500 (%s)", rec.Code, rec.Body.String())
-	}
-	if m := decodeBody(t, rec); !strings.Contains(m["error"].(string), errBoom.Error()) {
-		t.Errorf("500 body should carry the store error: %v", m)
 	}
 }
 

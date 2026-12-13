@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/ProjAnvil/LadyM/adapter"
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/layers"
 	"github.com/ProjAnvil/LadyM/observability"
@@ -354,12 +353,6 @@ func (e *Engine) Recall(query string, workspace string, topK int, layers_ []sche
 	return operations.Recall(e.Store, e.Provider, query, e.Config, workspace, topK, layers_, types, minSimilarity)
 }
 
-// SearchCode is a code-only shortcut.
-func (e *Engine) SearchCode(query string, topK int, workspace string) (*schema.RecallResponse, error) {
-	return e.Recall(query, workspace, topK, []schema.Layer{schema.LayerSemantic},
-		[]schema.MemoryType{schema.TypeCodeSymbol, schema.TypeCodeFile}, 0.01)
-}
-
 // ---- cognitive operations ----
 
 // Consolidate promotes episodic events into semantic facts.
@@ -407,11 +400,6 @@ func (e *Engine) Decay(workspace string, dryRun bool, maxAgeS, activationFloor f
 	maxAgeS = cmp.Or(maxAgeS, 30*24*3600.0)
 	activationFloor = cmp.Or(activationFloor, 0.05)
 	return operations.Decay(e.Store, workspace, &e.Config.Activation, maxAgeS, activationFloor, 0, dryRun)
-}
-
-// IndexCode indexes a codebase into L2 semantic memory.
-func (e *Engine) IndexCode(root string, force bool, workspace string, languages []string) (*code.IndexReport, error) {
-	return code.IndexCodebase(root, e.Store, e.Provider, e.Config, workspace, force, languages)
 }
 
 // Forget deletes a single memory by id.
@@ -542,7 +530,7 @@ func (e *Engine) Stats() (*schema.Stats, error) {
 
 // StatsFor returns aggregate store statistics scoped to the given workspace
 // (empty string falls back to the engine's default workspace). Store-wide
-// aggregates (edges, code symbols, workspace list) are not workspace-scoped.
+// aggregates (edges, workspace list) are not workspace-scoped.
 func (e *Engine) StatsFor(workspace string) (*schema.Stats, error) {
 	workspace = cmp.Or(workspace, e.Config.Workspace)
 	counts, err := e.Store.Count(workspace)
@@ -555,10 +543,6 @@ func (e *Engine) StatsFor(workspace string) (*schema.Stats, error) {
 		layer, typ := splitCountKey(k)
 		byLayer[layer] += n
 		byType[typ] += n
-	}
-	nCodeSyms, err := e.Store.CountCodeSymbols()
-	if err != nil {
-		return nil, err
 	}
 	mems, err := e.Store.IterMemories(workspace, "", "")
 	if err != nil {
@@ -586,7 +570,7 @@ func (e *Engine) StatsFor(workspace string) (*schema.Stats, error) {
 	}
 	return &schema.Stats{
 		TotalMemories: total, ByLayer: byLayer, ByType: byType,
-		Edges: edges, CodeSymbols: nCodeSyms, Workspaces: workspaces,
+		Edges: edges, Workspaces: workspaces,
 		DBPath: e.Config.DBPath, AvgTokensPerMemory: avg,
 	}, nil
 }

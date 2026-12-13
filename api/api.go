@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/engine"
 	"github.com/ProjAnvil/LadyM/observability"
@@ -110,8 +109,6 @@ func NewMuxWithRegistry(eng *engine.Engine, cfg *config.Config, reg *observabili
 	// counterpart — engine/CLI front-ends only.
 	mux.HandleFunc("POST /api/recall_ops", h.instrument("/api/recall_ops", h.handleRecallOps))
 	mux.HandleFunc("POST /api/record_operation", h.instrument("/api/record_operation", h.handleRecordOperation))
-	mux.HandleFunc("POST /api/search_code", h.instrument("/api/search_code", h.handleSearchCode))
-	mux.HandleFunc("POST /api/index_code", h.instrument("/api/index_code", h.handleIndexCode))
 	mux.HandleFunc("POST /api/consolidate", h.instrument("/api/consolidate", h.handleConsolidate))
 	mux.HandleFunc("POST /api/stats", h.instrument("/api/stats", h.handleStats))
 	mux.HandleFunc("POST /api/link", h.instrument("/api/link", h.handleLink))
@@ -405,13 +402,12 @@ func decodeBody(r *http.Request, v any) error {
 }
 
 // engineError maps an engine error to an HTTP status. User-actionable errors
-// (config problems, index already in progress) are 400 — the MCP layer returns
-// them as plain error text, and HTTP keeps them in the 4xx class consistently.
+// (config problems) are 400 — the MCP layer returns them as plain error text,
+// and HTTP keeps them in the 4xx class consistently.
 func engineError(w http.ResponseWriter, err error) {
 	_, isCfgErr := errors.AsType[*config.ConfigError](err)
-	_, isInProg := errors.AsType[*code.IndexInProgressError](err)
 	switch {
-	case isCfgErr, isInProg:
+	case isCfgErr:
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -451,7 +447,6 @@ func (h *Handler) handleRecall(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Query     string `json:"query"`
 		TopK      int    `json:"top_k"`
-		CodeOnly  bool   `json:"code_only"`
 		Workspace string `json:"workspace"`
 	}
 	if err := decodeBody(r, &body); err != nil {
@@ -465,13 +460,7 @@ func (h *Handler) handleRecall(w http.ResponseWriter, r *http.Request) {
 	body.TopK = cmp.Or(body.TopK, 8)
 	ws := h.effectiveWS(r, body.Workspace)
 
-	var resp *schema.RecallResponse
-	var err error
-	if body.CodeOnly {
-		resp, err = h.eng.SearchCode(body.Query, body.TopK, ws)
-	} else {
-		resp, err = h.eng.Recall(body.Query, ws, body.TopK, nil, nil, 0)
-	}
+	resp, err := h.eng.Recall(body.Query, ws, body.TopK, nil, nil, 0)
 	if err != nil {
 		engineError(w, err)
 		return
@@ -637,63 +626,6 @@ func (h *Handler) handleRecordOperation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": m.ID, "dropped": false})
-}
-
-func (h *Handler) handleSearchCode(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Query     string `json:"query"`
-		TopK      int    `json:"top_k"`
-		Workspace string `json:"workspace"`
-	}
-	if err := decodeBody(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
-		return
-	}
-	if body.Query == "" {
-		writeError(w, http.StatusBadRequest, "missing required field: query")
-		return
-	}
-	body.TopK = cmp.Or(body.TopK, 10)
-	ws := h.effectiveWS(r, body.Workspace)
-
-	resp, err := h.eng.SearchCode(body.Query, body.TopK, ws)
-	if err != nil {
-		engineError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"results": recallResultsJSON(resp.Results), "elapsed_ms": resp.ElapsedMs,
-	})
-}
-
-func (h *Handler) handleIndexCode(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Root      string   `json:"root"`
-		Force     bool     `json:"force"`
-		Languages []string `json:"languages"`
-		Workspace string   `json:"workspace"`
-	}
-	if err := decodeBody(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
-		return
-	}
-	if body.Root == "" {
-		writeError(w, http.StatusBadRequest, "missing required field: root")
-		return
-	}
-	ws := h.effectiveWS(r, body.Workspace)
-
-	report, err := h.eng.IndexCode(body.Root, body.Force, ws, body.Languages)
-	if err != nil {
-		engineError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"files_seen": report.FilesSeen, "files_indexed": report.FilesIndexed,
-		"files_skipped_unchanged": report.FilesSkippedUnchanged,
-		"symbols_written":         report.SymbolsWritten, "refs_written": report.RefsWritten,
-		"elapsed_ms": report.ElapsedMs, "errors": report.Errors,
-	})
 }
 
 func (h *Handler) handleConsolidate(w http.ResponseWriter, r *http.Request) {

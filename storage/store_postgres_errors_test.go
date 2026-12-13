@@ -7,7 +7,6 @@ package storage
 // query surfaces the error instead of a silent nil.
 
 import (
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -129,27 +128,9 @@ func TestPostgresRebuildVectorIndexOnClosedPool(t *testing.T) {
 	}
 }
 
-// The pg advisory index lock: a second acquisition while held fails fast with
-// ErrIndexLockHeld; after release it can be taken again.
-func TestPostgresIndexLockContention(t *testing.T) {
-	s := newPGStoreOrSkip(t, suiteDim)
-	release, err := s.TryAcquireIndexLock()
-	if err != nil {
-		t.Fatalf("first TryAcquireIndexLock: %v", err)
-	}
-	if _, err := s.TryAcquireIndexLock(); !errors.Is(err, ErrIndexLockHeld) {
-		t.Errorf("second TryAcquireIndexLock = %v, want ErrIndexLockHeld", err)
-	}
-	release()
-	release2, err := s.TryAcquireIndexLock()
-	if err != nil {
-		t.Fatalf("TryAcquireIndexLock after release: %v", err)
-	}
-	release2()
-}
-
-// Acquiring the index lock on a closed pool surfaces the acquire error.
-func TestPostgresIndexLockAfterClose(t *testing.T) {
+// Acquiring the worker lock on a closed pool surfaces the error instead of
+// returning a lock.
+func TestPostgresWorkerLockAfterClose(t *testing.T) {
 	dsn := os.Getenv("LADYM_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("LADYM_TEST_PG_DSN not set")
@@ -159,8 +140,72 @@ func TestPostgresIndexLockAfterClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if _, err := s.TryAcquireIndexLock(); err == nil {
-		t.Error("TryAcquireIndexLock on a closed pool should fail")
+	if _, err := s.TryAcquireWorkerLock(); err == nil {
+		t.Error("TryAcquireWorkerLock on a closed pool should fail")
+	}
+}
+
+// TestNewPostgresStorePurgesCodeIndexOnce covers the constructor path on
+// Postgres: opening a database that still holds the removed code indexer's
+// memories purges them once, and a later open leaves the store alone. The
+// SQLite twin (TestNewStorePurgesCodeIndexOnce) also checks the leftover
+// indexer tables; a fresh Postgres database does not have them.
+func TestNewPostgresStorePurgesCodeIndexOnce(t *testing.T) {
+	dsn := os.Getenv("LADYM_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("LADYM_TEST_PG_DSN not set")
+	}
+	testDSN := freshPGDatabase(t, dsn)
+	s, err := NewPostgresStore(testDSN, suiteDim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vec := []float32{1, 0, 0, 0, 0, 0, 0, 0}
+	symbol := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	keep := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
+	for _, m := range []*schema.Memory{symbol, keep} {
+		suitePutMemory(t, s, m, vec)
+	}
+	// Stand in for a database written by an older build: code rows and no
+	// purge marker.
+	if _, err := s.pool.Exec(t.Context(), "DELETE FROM meta WHERE key=$1", codeIndexRetiredKey); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s2, err := NewPostgresStore(testDSN, suiteDim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s2.Close() })
+	if got, _ := s2.GetMemory(symbol.ID); got != nil {
+		t.Error("reopen did not purge the code memory")
+	}
+	if got, err := s2.GetMemory(keep.ID); err != nil || got == nil {
+		t.Fatalf("purge removed an unrelated memory: %+v %v", got, err)
+	}
+	if marked, err := s2.GetMeta(codeIndexRetiredKey); err != nil || marked != "1" {
+		t.Errorf("marker = %q, %v; want %q", marked, err, "1")
+	}
+	if n, err := s2.SweepDanglingEdges(); err != nil || n != 0 {
+		t.Errorf("SweepDanglingEdges after purge = %d, %v; want 0", n, err)
+	}
+	if hits := s2.VectorSearch(vec, 10); len(hits) != 1 || hits[0].ID != keep.ID {
+		t.Errorf("VectorSearch hits = %v, want only the surviving memory", hits)
+	}
+
+	// Later opens do not purge again, not even for memories of the legacy
+	// types written after the purge.
+	late := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+	suitePutMemory(t, s2, late, nil)
+	s2.Close()
+	s3, err := NewPostgresStore(testDSN, suiteDim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s3.Close() })
+	if got, _ := s3.GetMemory(late.ID); got == nil {
+		t.Error("second open purged again")
 	}
 }
 
@@ -210,7 +255,7 @@ func TestPostgresVectorSearchZeroNorm(t *testing.T) {
 func TestPostgresStoreErrorsAfterDropTables(t *testing.T) {
 	s := newPGStoreOrSkip(t, suiteDim)
 	ctx := t.Context()
-	for _, table := range []string{"code_refs", "code_symbols", "edges", "users", "index_state", "meta", "memories"} {
+	for _, table := range []string{"edges", "users", "meta", "memories"} {
 		if _, err := s.pool.Exec(ctx, "DROP TABLE "+table); err != nil {
 			t.Fatalf("drop %s: %v", table, err)
 		}
@@ -237,22 +282,13 @@ func TestPostgresStoreErrorsAfterDropTables(t *testing.T) {
 	_, memErrs["CountEdges"] = s.CountEdges()
 	memErrs["PutEdge"] = s.PutEdge(&schema.Edge{ID: "e1", SrcID: "a", DstID: "b", Relation: "related_to"})
 	memErrs["InvalidateEdge"] = s.InvalidateEdge("e1", 1)
-	_, memErrs["SymbolsForFile"] = s.SymbolsForFile("f.go")
-	_, memErrs["RefsForSymbol-out"] = s.RefsForSymbol("q", "out")
-	_, memErrs["RefsForSymbol-in"] = s.RefsForSymbol("q", "in")
-	_, memErrs["CountCodeSymbols"] = s.CountCodeSymbols()
-	memErrs["PutCodeSymbol"] = s.PutCodeSymbol(&schema.CodeSymbol{MemoryID: "m", FilePath: "f.go", QualifiedName: "q"})
-	memErrs["PutCodeRefs"] = s.PutCodeRefs([]*schema.CodeRef{{SrcSymbol: "a", DstSymbol: "b", RefKind: "calls"}})
 	_, memErrs["GetUser"] = s.GetUser("u")
 	_, memErrs["ListUsers"] = s.ListUsers()
 	memErrs["PutUser"] = s.PutUser(&schema.User{Username: "u"})
 	memErrs["DeleteUser"] = s.DeleteUser("u")
-	_, memErrs["GetIndexedHash"] = s.GetIndexedHash("f.go")
-	memErrs["SetIndexed"] = s.SetIndexed("f.go", "h", 0)
 	_, memErrs["GetMeta"] = s.GetMeta("k")
 	memErrs["SetMeta"] = s.SetMeta("k", "v")
-	memErrs["DeleteMemoriesByTypeSource"] = s.DeleteMemoriesByTypeSource("t", "s", "")
-	memErrs["DeleteSymbolMemories"] = s.DeleteSymbolMemories("q", "")
+	_, memErrs["retireCodeIndex"] = s.retireCodeIndex()
 
 	for name, err := range memErrs {
 		if err == nil {

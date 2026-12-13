@@ -75,14 +75,6 @@ type ConsolidateConfig struct {
 	DedupSimilarityThreshold float64
 }
 
-// CodeIndexConfig holds knobs for codebase indexing.
-type CodeIndexConfig struct {
-	MaxBodyLinesPerSymbol int
-	RespectGitignore      bool
-	ExtraIgnoreGlobs      []string
-	Languages             []string // nil = all supported
-}
-
 // EmbeddingConfig mirrors the flat embedding_* fields (populated by the loader).
 type EmbeddingConfig struct {
 	Provider         string
@@ -250,7 +242,6 @@ type Config struct {
 	Activation      ActivationWeights
 	Recall          RecallConfig
 	Consolidate     ConsolidateConfig
-	CodeIndex       CodeIndexConfig
 	System2         System2Config
 	Attention       AttentionConfig
 	Resource        ResourceConfig
@@ -385,11 +376,6 @@ func Default() *Config {
 		},
 		Consolidate: ConsolidateConfig{
 			MinEpisodesToTrigger: 3, DedupSimilarityThreshold: 0.85,
-		},
-		CodeIndex: CodeIndexConfig{
-			MaxBodyLinesPerSymbol: 40,
-			RespectGitignore:      true,
-			ExtraIgnoreGlobs:      []string{"**/.venv/**", "**/node_modules/**", "**/__pycache__/**"},
 		},
 		System2: System2Config{
 			MaxCandidates: 50, MaxCalls: 8, MaxReservedBytes: 8192,
@@ -758,22 +744,9 @@ func applyToml(cfg *Config, data map[string]any) {
 				}
 			}
 		case "code_index":
-			if t, ok := v.(map[string]any); ok {
-				for nk, nv := range t {
-					switch nk {
-					case "max_body_lines_per_symbol":
-						cfg.CodeIndex.MaxBodyLinesPerSymbol = asInt(nv)
-					case "respect_gitignore":
-						cfg.CodeIndex.RespectGitignore = asBool(nv)
-					case "extra_ignore_globs":
-						cfg.CodeIndex.ExtraIgnoreGlobs = asStringSlice(nv)
-					case "languages":
-						cfg.CodeIndex.Languages = asStringSlice(nv)
-					default:
-						fmt.Fprintf(os.Stderr, "WARNING: ignoring unknown code_index.%s\n", nk)
-					}
-				}
-			}
+			// The block has no effect since the code indexer was removed; say
+			// so instead of falling through to the generic unknown-key warning.
+			fmt.Fprintf(os.Stderr, "WARNING: ignoring [code_index]: LadyM no longer indexes codebases; code structure comes from SCV\n")
 		case "system2":
 			if t, ok := v.(map[string]any); ok {
 				for nk, nv := range t {

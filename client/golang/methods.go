@@ -61,13 +61,10 @@ func (c *Client) RememberWithSource(ctx context.Context, content, source string,
 	return &out, nil
 }
 
-// RecallOptions tunes Recall. TopK 0 lets the server default (8); CodeOnly
-// restricts to code items (the server maps it to SearchCode, so there is no
-// separate SearchCode client method).
+// RecallOptions tunes Recall. TopK 0 lets the server default (8).
 type RecallOptions struct {
 	Workspace string
 	TopK      int
-	CodeOnly  bool
 }
 
 // Recall queries memories. The response decodes straight into
@@ -77,8 +74,7 @@ func (c *Client) Recall(ctx context.Context, query string, opts RecallOptions) (
 		Query     string `json:"query"`
 		TopK      int    `json:"top_k"`
 		Workspace string `json:"workspace"`
-		CodeOnly  bool   `json:"code_only,omitzero"`
-	}{Query: query, TopK: opts.TopK, Workspace: opts.Workspace, CodeOnly: opts.CodeOnly}
+	}{Query: query, TopK: opts.TopK, Workspace: opts.Workspace}
 	var out schema.RecallResponse
 	if err := c.post(ctx, "/api/recall", body, &out); err != nil {
 		return nil, err

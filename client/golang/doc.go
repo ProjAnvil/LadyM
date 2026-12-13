@@ -1,8 +1,8 @@
 // Package client is ladyM's Go SDK for the HTTP data-plane (`ladym serve
-// --http`): one method per /api/* endpoint — the nine MCP-tool endpoints
-// (remember/recall/record_event/search via recall code_only/consolidate/
-// stats/link/forget, plus login) and the management-console CRUD for
-// memories and users — with database-level Basic auth (users table).
+// --http`): one method per /api/* endpoint — the eight MCP-tool endpoints
+// (remember/recall/record_event/consolidate/stats/link/forget, plus login)
+// and the management-console CRUD for memories and users — with
+// database-level Basic auth (users table).
 //
 // It is the first language client; other languages live alongside it under
 // client/<lang>/ (e.g. client/python/); the wire contract is api/api.go and

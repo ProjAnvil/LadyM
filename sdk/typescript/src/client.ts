@@ -152,7 +152,6 @@ export interface Stats {
   by_layer: Record<string, number>;
   by_type: Record<string, number>;
   edges: number;
-  code_symbols: number;
   workspaces: string[];
   db_path: string;
   avg_tokens_per_memory: number;
@@ -244,8 +243,6 @@ export interface RecallOptions {
   /** 0 lets the server default (8). */
   topK?: number;
   workspace?: string;
-  /** Restrict to code items (server maps it to SearchCode). */
-  codeOnly?: boolean;
 }
 
 export interface RecordEventOptions {
@@ -450,15 +447,14 @@ export class LadymClient {
     };
   }
 
-  /** Query memories. The HTTP data-plane exposes only query/top_k/workspace/
-   * code_only; the MCP-only knobs (layers/types/min_similarity) are not part
-   * of this signature by design. */
+  /** Query memories. The HTTP data-plane exposes only query/top_k/workspace;
+   * the MCP-only knobs (layers/types/min_similarity) are not part of this
+   * signature by design. */
   async recall(query: string, opts: RecallOptions = {}): Promise<RecallResponse> {
     const out = await this.do("POST", "/api/recall", undefined, {
       query,
       top_k: opts.topK ?? 0,
       workspace: opts.workspace ?? "",
-      code_only: opts.codeOnly ?? false,
     });
     const results = ((out.results as unknown[]) ?? []).map((r) => {
       const rr = r as Record<string, unknown>;

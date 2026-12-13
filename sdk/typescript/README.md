@@ -66,7 +66,7 @@ bytes (default/max 4096); remote token requests reject without token estimates.
 
 Notes:
 
-- `recall` supports `topK` / `workspace` / `codeOnly`; the MCP-only knobs
+- `recall` supports `topK` / `workspace`; the MCP-only knobs
   (`layers` / `types` / `min_similarity`) are intentionally absent from the
   signature — the HTTP data-plane does not expose them.
 - `remember` returns `RememberResult`; check `.dropped` for attention-gate

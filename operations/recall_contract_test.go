@@ -130,53 +130,33 @@ func TestRecallSearchErrors(t *testing.T) {
 	}
 }
 
-type expansionCountingStore struct {
-	storage.Store
-	memoryReads int
-	fileScans   int
-}
-
-func (s *expansionCountingStore) GetMemory(id string) (*schema.Memory, error) {
-	s.memoryReads++
-	return s.Store.GetMemory(id)
-}
-
-func (s *expansionCountingStore) IterMemories(ws, layer, typ string) ([]*schema.Memory, error) {
-	if typ == string(schema.TypeCodeFile) {
-		s.fileScans++
-	}
-	return s.Store.IterMemories(ws, layer, typ)
-}
-
-func TestRecallExpansionConfiguredBudgetAndFileMap(t *testing.T) {
+func TestRecallExpansionConfiguredBudget(t *testing.T) {
 	s, _ := trustedStore(t)
 	cfg := config.Default()
-	symbols := []*schema.RecallResult{}
+	anchor := trustedMemory(t, s, schema.LayerSemantic, schema.TypeFact, "anchor", "test", nil)
 	for i := range 2 {
-		m := trustedMemory(t, s, schema.LayerSemantic, schema.TypeCodeSymbol, fmt.Sprintf("symbol%d", i), "test", map[string]any{"file_path": fmt.Sprintf("file%d.go", i)})
-		symbols = append(symbols, &schema.RecallResult{Memory: m, Score: 1})
-		trustedMemory(t, s, schema.LayerSemantic, schema.TypeCodeFile, fmt.Sprintf("file%d", i), "test", map[string]any{"file_path": fmt.Sprintf("file%d.go", i)})
+		m := trustedMemory(t, s, schema.LayerSemantic, schema.TypeFact, fmt.Sprintf("neighbor-%02d", i), "test", nil)
+		trustedEdge(t, s, anchor.ID, "related", m.ID)
 	}
-	counted := &expansionCountingStore{Store: s}
-	items, err := tier2Expand(counted, symbols, cfg, "test")
+	items, err := tier2Expand(s, []*schema.RecallResult{{Memory: anchor, Score: 1}}, cfg, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 || counted.fileScans != 1 || counted.memoryReads != 0 {
-		t.Errorf("backtracking: items=%d scans=%d reads=%d", len(items), counted.fileScans, counted.memoryReads)
+	if len(items) != 2 {
+		t.Errorf("items=%d, want 2 (default budget)", len(items))
 	}
 	cfg.Recall.MaxExpandedNodes = 1
-	items, err = tier2Expand(s, symbols, cfg, "test")
+	items, err = tier2Expand(s, []*schema.RecallResult{{Memory: anchor, Score: 1}}, cfg, "test")
 	if err != nil || len(items) != 1 {
 		t.Errorf("configured budget: items=%d err=%v", len(items), err)
 	}
 	cfg.Recall.MaxExpandedNodes = 0
-	items, err = tier2Expand(s, symbols, cfg, "test")
+	items, err = tier2Expand(s, []*schema.RecallResult{{Memory: anchor, Score: 1}}, cfg, "test")
 	if err != nil || len(items) != 2 {
 		t.Errorf("programmatic zero default: items=%d err=%v", len(items), err)
 	}
 	cfg.Recall.MaxExpandedNodes = -1
-	if _, err := Recall(s, trustedEmbedding{}, "symbol", cfg, "test", 10, nil, nil, 0); err == nil {
+	if _, err := Recall(s, trustedEmbedding{}, "anchor", cfg, "test", 10, nil, nil, 0); err == nil {
 		t.Error("negative node budget accepted")
 	}
 }

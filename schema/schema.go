@@ -1,9 +1,9 @@
 // Package schema holds LadyM's core data models.
 //
-// All memory items — episodic events, consolidated facts, code symbols, and
-// procedural playbooks — are represented by a single Memory record. This
-// unification is what lets the recall pipeline treat "memory" and "codebase
-// RAG" as one system (see ARCHITECTURE.md §1).
+// All memory items — episodic events, consolidated facts, and procedural
+// playbooks — are represented by a single Memory record. This unification is
+// what lets the recall pipeline treat every memory as one system (see
+// ARCHITECTURE.md §1).
 package schema
 
 import (
@@ -48,7 +48,7 @@ type Layer string
 const (
 	LayerWorking      Layer = "L0_working"     // in-process scratch
 	LayerEpisodic     Layer = "L1_episodic"    // time-stamped events
-	LayerSemantic     Layer = "L2_semantic"    // consolidated facts + code analysis
+	LayerSemantic     Layer = "L2_semantic"    // consolidated facts
 	LayerProcedural   Layer = "L3_procedural"  // how-to playbooks
 	LayerAssociative  Layer = "L4_associative" // graph edges (handled via Edge)
 	LayerL5Mental     Layer = "L5_mental"      // mental models
@@ -59,11 +59,15 @@ const (
 type MemoryType string
 
 const (
-	TypeNote           MemoryType = "note"           // free-form working/semantic note
-	TypeEvent          MemoryType = "event"          // episodic (agent, action, observation, outcome)
-	TypeFact           MemoryType = "fact"           // consolidated semantic fact
-	TypeCodeFile       MemoryType = "code_file"      // whole-file summary
-	TypeCodeSymbol     MemoryType = "code_symbol"    // function/class/method/doc
+	TypeNote  MemoryType = "note"  // free-form working/semantic note
+	TypeEvent MemoryType = "event" // episodic (agent, action, observation, outcome)
+	TypeFact  MemoryType = "fact"  // consolidated semantic fact
+	// TypeCodeFile and TypeCodeSymbol are legacy: their only writer was the
+	// code indexer, which LadyM no longer ships (code structure comes from
+	// SCV), and opening a store deletes the rows it wrote. The constants stay
+	// so existing rows and caller code keep parsing.
+	TypeCodeFile       MemoryType = "code_file"      // legacy: whole-file summary
+	TypeCodeSymbol     MemoryType = "code_symbol"    // legacy: function/class/method/doc
 	TypePlaybook       MemoryType = "playbook"       // procedural steps
 	TypeSnippet        MemoryType = "snippet"        // verified reusable code
 	TypeMentalModel    MemoryType = "mental_model"   // L5 mental model
@@ -214,26 +218,6 @@ func ProjectedEdgeID(src, relation, dst string) string {
 	return "proj:" + hex.EncodeToString(h[:])[:16]
 }
 
-// CodeSymbol is a structured projection of a code-bearing Memory.
-type CodeSymbol struct {
-	MemoryID      string `json:"memory_id"`
-	FilePath      string `json:"file_path"`
-	SymbolKind    string `json:"symbol_kind"`
-	QualifiedName string `json:"qualified_name"`
-	Signature     string `json:"signature"`
-	Docstring     string `json:"docstring"`
-	LineStart     int    `json:"line_start"`
-	LineEnd       int    `json:"line_end"`
-	Language      string `json:"language"`
-}
-
-// CodeRef is a cross-reference between two symbols (calls/imports/defines).
-type CodeRef struct {
-	SrcSymbol string `json:"src_symbol"`
-	DstSymbol string `json:"dst_symbol"`
-	RefKind   string `json:"ref_kind"`
-}
-
 // RecallResult is one hit returned by recall.
 type RecallResult struct {
 	Memory *Memory  `json:"memory"`
@@ -271,7 +255,6 @@ type Stats struct {
 	ByLayer            map[string]int `json:"by_layer"`
 	ByType             map[string]int `json:"by_type"`
 	Edges              int            `json:"edges"`
-	CodeSymbols        int            `json:"code_symbols"`
 	Workspaces         []string       `json:"workspaces"`
 	DBPath             string         `json:"db_path"`
 	AvgTokensPerMemory float64        `json:"avg_tokens_per_memory"`

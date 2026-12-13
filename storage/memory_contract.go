@@ -247,6 +247,7 @@ type memoryTransaction interface {
 	now() (float64, error)
 	get(string) (*schema.Memory, error)
 	memories(string) ([]*schema.Memory, error)
+	queryMemories(string, ...any) ([]*schema.Memory, error)
 	dependants(string, string) ([]*schema.Memory, error)
 	edges(string) ([]*schema.Edge, error)
 	put(MemoryWrite, bool) error

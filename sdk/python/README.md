@@ -70,7 +70,7 @@ in bytes (default/max 4096); remote token requests raise `ValueError`.
 
 Notes:
 
-- `recall` supports `top_k` / `workspace` / `code_only`; the MCP-only knobs
+- `recall` supports `top_k` / `workspace`; the MCP-only knobs
   (`layers`, `types`, `min_similarity`) raise `ValueError` — the HTTP
   data-plane does not expose them.
 - `remember` returns a `RememberResult`; check `.dropped` for attention-gate

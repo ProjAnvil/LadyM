@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ProjAnvil/LadyM/schema"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -120,38 +119,6 @@ func TestPostgresNeighborCountsNullEndpoint(t *testing.T) {
 	}
 }
 
-// TestPostgresSymbolsForFileNullLineStart: a NULL line_start fails the
-// code-symbol row scan.
-func TestPostgresSymbolsForFileNullLineStart(t *testing.T) {
-	s := newPGStoreOrSkip(t, suiteDim)
-	if err := s.PutMemory(pgMem("m"), nil); err != nil {
-		t.Fatal(err)
-	}
-	execPG(t, s, "ALTER TABLE code_symbols ALTER COLUMN line_start DROP NOT NULL")
-	execPG(t, s, `INSERT INTO code_symbols (memory_id, file_path, symbol_kind, qualified_name, line_start)
-		VALUES ('m', 'f.go', 'function', 'pkg.F', NULL)`)
-	if _, err := s.SymbolsForFile("f.go"); err == nil {
-		t.Error("SymbolsForFile: expected scan error for NULL line_start")
-	}
-}
-
-// TestPostgresRefsForSymbolNullEndpoint: NULL endpoints in code_refs fail
-// the scan on both directions.
-func TestPostgresRefsForSymbolNullEndpoint(t *testing.T) {
-	s := newPGStoreOrSkip(t, suiteDim)
-	execPG(t, s, "ALTER TABLE code_refs ALTER COLUMN src_symbol DROP NOT NULL")
-	execPG(t, s, "ALTER TABLE code_refs ALTER COLUMN dst_symbol DROP NOT NULL")
-	execPG(t, s, `INSERT INTO code_refs (src_symbol, dst_symbol, ref_kind) VALUES
-		('a', NULL, 'calls'), (NULL, 'b', 'calls')`)
-
-	if _, err := s.RefsForSymbol("a", "out"); err == nil {
-		t.Error("RefsForSymbol(out): expected scan error for NULL dst_symbol")
-	}
-	if _, err := s.RefsForSymbol("b", "in"); err == nil {
-		t.Error("RefsForSymbol(in): expected scan error for NULL src_symbol")
-	}
-}
-
 // TestPostgresUserScanNullCreatedAt: a NULL created_at fails the user row
 // scan in both GetUser and ListUsers.
 func TestPostgresUserScanNullCreatedAt(t *testing.T) {
@@ -165,24 +132,6 @@ func TestPostgresUserScanNullCreatedAt(t *testing.T) {
 	}
 	if _, err := s.ListUsers(); err == nil {
 		t.Error("ListUsers: expected scan error for NULL created_at")
-	}
-}
-
-// TestPostgresPutCodeRefsOnClosedPool: the transaction begin fails on a
-// closed pool and the error is surfaced (no panic, no silent no-op).
-func TestPostgresPutCodeRefsOnClosedPool(t *testing.T) {
-	dsn := os.Getenv("LADYM_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("LADYM_TEST_PG_DSN not set")
-	}
-	s, err := NewPostgresStore(freshPGDatabase(t, dsn), suiteDim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Close()
-	err = s.PutCodeRefs([]*schema.CodeRef{{SrcSymbol: "a", DstSymbol: "b", RefKind: "calls"}})
-	if err == nil {
-		t.Error("PutCodeRefs on a closed pool should fail at Begin")
 	}
 }
 

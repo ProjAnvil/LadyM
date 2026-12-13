@@ -4,9 +4,8 @@ Python wrapper for the [ladyM](../../README.md) **Go** engine.
 
 Go is the single source of truth — this package is a thin client that spawns
 the `ladym serve` MCP server (JSON-RPC 2.0 over stdio) and exposes its tools
-(`recall`, `remember`, `record_event`, `search_code`, `index_code`,
-`consolidate`, `stats`, `link`, `forget`) as typed Python methods. No memory
-logic lives in Python.
+(`recall`, `remember`, `record_event`, `consolidate`, `stats`, `link`,
+`forget`) as typed Python methods. No memory logic lives in Python.
 
 ## Requirements
 

@@ -103,41 +103,6 @@ func TestRecordEventAndConsolidate(t *testing.T) {
 	}
 }
 
-func TestSearchCodeAfterIndex(t *testing.T) {
-	eng := newTestEngine(t)
-	dir := t.TempDir()
-	writeFile(t, dir+"/service.py", `def hash_password(password: str) -> str:
-    """Hash a plaintext password."""
-    return "hashed:" + password
-
-class AuthService:
-    def login(self, username: str, password: str) -> str:
-        """Issue a JWT."""
-        if verify_password(password, self.secret):
-            return self._issue_token(username)
-
-    def _issue_token(self, username: str) -> str:
-        return "jwt." + username
-`)
-	report, err := eng.IndexCode(dir, false, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.FilesIndexed != 1 {
-		t.Fatalf("files_indexed = %d, want 1", report.FilesIndexed)
-	}
-	if report.SymbolsWritten < 4 {
-		t.Errorf("symbols_written = %d, want >= 4", report.SymbolsWritten)
-	}
-	resp, err := eng.SearchCode("hash password", 5, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resp.Results) == 0 {
-		t.Fatal("expected search results")
-	}
-}
-
 func TestStats(t *testing.T) {
 	eng := newTestEngine(t)
 	_, _ = eng.Remember("a fact", schema.LayerSemantic, schema.TypeFact, nil, nil, "", "")

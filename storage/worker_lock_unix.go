@@ -8,15 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// acquireIndexLock takes a non-blocking exclusive flock on <db>.index.lock,
-// mirroring the Python indexer (os.open(O_CREAT|O_RDWR, 0644) +
-// fcntl.flock(LOCK_EX|LOCK_NB)).
-func acquireIndexLock(dbPath string) (func(), error) {
-	return flockPath(indexLockPath(dbPath), ErrIndexLockHeld)
-}
-
-// acquireWorkerLock takes the same kind of flock on <db>.worker.lock — the
-// System2 worker-cycle counterpart of acquireIndexLock.
+// acquireWorkerLock takes a non-blocking exclusive flock on <db>.worker.lock.
 func acquireWorkerLock(dbPath string) (func(), error) {
 	return flockPath(workerLockPath(dbPath), ErrWorkerLockHeld)
 }

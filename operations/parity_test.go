@@ -272,34 +272,6 @@ func TestRecallElapsedMsIsFloat(t *testing.T) {
 	}
 }
 
-func TestRecallBacktrackPullsFileMemory(t *testing.T) {
-	store, emb := newParityStore(t)
-	cfg := config.ForTesting(t.TempDir())
-	putParityMem(t, store, emb, schema.LayerSemantic, schema.TypeCodeSymbol,
-		"func parseConfig parses toml config files", map[string]any{"file_path": "/x/config.go"})
-	file := putParityMem(t, store, emb, schema.LayerSemantic, schema.TypeCodeFile,
-		"zz qqq unrelated content", map[string]any{"file_path": "/x/config.go"})
-	resp, err := Recall(store, emb, "parseConfig config", cfg, "test", 0, nil, nil, 0.3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.TierReached != 2 {
-		t.Fatalf("TierReached = %d, want 2", resp.TierReached)
-	}
-	var found *schema.RecallResult
-	for _, r := range resp.Results {
-		if r.Memory.ID == file.ID {
-			found = r
-		}
-	}
-	if found == nil {
-		t.Fatal("backtrack should pull the code_file memory for a seen code symbol")
-	}
-	if found.Tier != 2 {
-		t.Errorf("file memory tier = %d, want 2", found.Tier)
-	}
-}
-
 // --- offline contract: L5/L6 skip when no LLM is configured -------------------
 // (Moved from operations_test.go: these need a real Store, so they follow
 // this file's !enterprise tag.)

@@ -1,16 +1,14 @@
 // Package ladym is the Go SDK facade for LadyM — a brain-inspired, multi-tier
-// memory framework for LLM agents and codebase RAG.
+// memory framework for LLM agents.
 //
 // Usage:
 //
 //	eng, err := ladym.NewEngine(ladym.DefaultConfig())
-//	eng.IndexCode("./src", false, "", nil)
 //	resp, _ := eng.Recall("how does auth work", "", 0, nil, nil, 0)
 package ladym
 
 import (
 	"github.com/ProjAnvil/LadyM/adapter"
-	"github.com/ProjAnvil/LadyM/code"
 	"github.com/ProjAnvil/LadyM/config"
 	"github.com/ProjAnvil/LadyM/engine"
 	"github.com/ProjAnvil/LadyM/providers"
@@ -25,7 +23,6 @@ const Version = "0.5.2"
 type (
 	Config                     = config.Config
 	ActivationWeights          = config.ActivationWeights
-	CodeIndexConfig            = config.CodeIndexConfig
 	ConsolidateConfig          = config.ConsolidateConfig
 	RecallConfig               = config.RecallConfig
 	ModelRouting               = adapter.ModelRouting
@@ -34,7 +31,6 @@ type (
 	MemoryType                 = schema.MemoryType
 	Memory                     = schema.Memory
 	Edge                       = schema.Edge
-	CodeSymbol                 = schema.CodeSymbol
 	RecallResponse             = schema.RecallResponse
 	RecallResult               = schema.RecallResult
 	OperationEvent             = engine.OperationEvent
@@ -166,17 +162,6 @@ func Remember(content, dbPath, workspace string, tags []string, source string) (
 		return err
 	})
 	return mem, err
-}
-
-// IndexCode is a one-shot codebase index.
-func IndexCode(root, dbPath, workspace string, force bool) (*code.IndexReport, error) {
-	var report *code.IndexReport
-	err := OpenEngine(nil, dbPath, workspace, func(eng *engine.Engine) error {
-		var err error
-		report, err = eng.IndexCode(root, force, "", nil)
-		return err
-	})
-	return report, err
 }
 
 // RecordOperation is a one-shot structured L1 write: the action is normalized

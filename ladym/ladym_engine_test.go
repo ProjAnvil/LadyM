@@ -134,21 +134,3 @@ func TestOpenEngine(t *testing.T) {
 		}
 	})
 }
-func TestOneShotIndexCode(t *testing.T) {
-	src := t.TempDir()
-	goFile := filepath.Join(src, "main.go")
-	if err := os.WriteFile(goFile, []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	db := filepath.Join(t.TempDir(), "mem.db")
-	report, err := IndexCode(src, db, "ws", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report == nil {
-		t.Fatal("IndexCode returned nil report")
-	}
-	if report.FilesIndexed == 0 {
-		t.Error("expected at least one indexed file")
-	}
-}

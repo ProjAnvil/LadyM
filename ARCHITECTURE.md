@@ -1,11 +1,11 @@
 # LadyM
 
-> A brain-inspired, multi-tier memory framework for LLM agents and codebase RAG.
+> A brain-inspired, multi-tier memory framework for LLM agents.
 > Implemented in **Go** as a single static binary with zero cgo — local-first SQLite
 > storage, MCP/Skill/Go SDK/CLI front-ends.
 
-LadyM answers one pain: **agents re-read and re-grep the same files every turn**. Instead it
-caches the workspace's *understanding* — code analysis, decisions, skills, episodes — into a
+LadyM answers one pain: **agents rediscover the same decisions every turn**. Instead it
+caches the workspace's *understanding* — decisions, skills, episodes — into a
 hierarchical, consolidating, decaying memory that any agent (MCP tool, Claude Code Skill,
 Go SDK, CLI) can recall with a keyword.
 
@@ -21,13 +21,6 @@ The design is a synthesis of seven state-of-the-art references:
 | [**HyMem (arXiv 2602.13933)**](https://arxiv.org/html/2602.13933v2) | Dual-granularity storage (summary L1 + raw L2); two-tier dynamic retrieval (lightweight→deep); reflection-gated iteration; **cognitive economy** principle |
 | [CoALA (arXiv 2309.02427)](https://arxiv.org/html/2309.02427v3) + [ACT-R/SOAR](https://advancesincognitivesystems.github.io/acs2021/data/ACS-21_paper_6.pdf) | Declarative vs procedural split; skill library; chunk activation `A_i = base + context + noise`; base-level decay |
 
-And from codebase RAG best practice
-([RepoGraph](https://arxiv.org/html/2410.14684v1),
-[code-graph-rag](https://github.com/vitali87/code-graph-rag),
-[CocoIndex](https://cocoindex.io/blogs/index-code-base-for-rag/)):
-**tree-sitter** AST, symbol cross-references, hybrid semantic + structural retrieval, incremental
-re-indexing.
-
 ---
 
 ## 1. The five memory layers
@@ -38,7 +31,7 @@ Borrowed from neuroscience's modal model + complementary learning systems + ACT-
                   ┌─────────────────────────────────────────────┐
    write path ──▶ │ L0  Working / Sensory   (context window)    │  volatile, in-process
                   │ L1  Episodic            (what/where/when)   │  time-stamped events
-                  │ L2  Semantic            (facts + code)      │  consolidated knowledge
+                  │ L2  Semantic            (facts)            │  consolidated knowledge
                   │ L3  Procedural          (how-to skills)     │  playbooks, verified snippets
                   │ L4  Associative         (Zettelkasten graph)│  bidirectional links
                   └─────────────────────────────────────────────┘
@@ -50,18 +43,17 @@ Borrowed from neuroscience's modal model + complementary learning systems + ACT-
 |---|---|---|---|---|
 | **L0 Working** | Prefrontal cortex / working memory | In-flight scratch notes, compaction summaries | Process lifetime | Agent calls `remember()` |
 | **L1 Episodic** | Hippocampus | `(timestamp, agent, action, observation, outcome)` tuples; optional **resource × action slots** (`metadata.action_class`/`action_raw` + `operates_on` edges) for operation-history retrieval | Base-level decay (ACT-R), ~weeks | Every notable event |
-| **L2 Semantic** | Neocortex | Consolidated facts *and* **code analysis** (file summaries, symbol docs, API descriptions) | Long; replaced not deleted (temporal edges) | `consolidate()` batch + `index_code()` |
+| **L2 Semantic** | Neocortex | Consolidated facts | Long; replaced not deleted (temporal edges) | `consolidate()` batch |
 | **L3 Procedural** | Basal ganglia / motor cortex | Numbered playbooks: `preconditions → steps → expected_outcome`; snippets | Long; versioned | `proceduralize()` from recurring successful episodes with an explicit verified task outcome |
-| **L4 Associative** | Associative cortex | Edges `(src, relation, dst, valid_from, valid_to)` between any memory items | Edge-level temporal validity | Deterministic projection on write (`operates_on`, `produced_from`, `calls`/`imports` via `ProjectedEdgeID`) + worker `MaintainL4` (dangling-edge GC, slot backfill, gated semantic linking, alias merge) + explicit `link()` |
+| **L4 Associative** | Associative cortex | Edges `(src, relation, dst, valid_from, valid_to)` between any memory items | Edge-level temporal validity | Deterministic projection on write (`operates_on`, `produced_from` via `ProjectedEdgeID`) + worker `MaintainL4` (dangling-edge GC, slot backfill, gated semantic linking, alias merge) + explicit `link()` |
 
 On top of the L0–L4 store, a **System 2 worker** (`ladym worker`) asynchronously extracts
 **L5 mental models** (cognitive frameworks abstracted from recurring episodes) and **L6
 forward intents** (predictive next-actions). Both are skipped when no LLM is configured.
 
-**The key novelty:** L2 is *one* layer that fuses general semantic facts and codebase
-analysis. A code symbol and a user preference live in the same table, scored by the same
-activation function, retrieved by the same recall pipeline. **Memory and codebase RAG are one
-system, not two.**
+Every kind of knowledge lives in the same table, scored by the same activation function and
+retrieved by the same recall pipeline. LadyM parses no code; how memories cite code
+entities is [§7](#7-memory-about-code).
 
 ## 2. Cognitive operations
 
@@ -71,7 +63,6 @@ These map 1:1 to brain functions and to the SOTA primitives above.
 |---|---|---|---|
 | `encode()` | Perception → working memory | Push a note/event into L0/L1 write buffer | mem0 extract |
 | `consolidate()` | Hippocampal replay (sleep) | Batch L1 episodes → L2 facts via typed `ADD/UPDATE/DELETE/NOOP`; offline exact duplicate `NOOP`, otherwise additive `ADD` | mem0 two-stage + A-MEM consolidate |
-| `index_code()` | (engineered) | Walk repo, parse with tree-sitter, extract symbols, embed, store as L2 code items; incremental | RepoGraph / code-graph-rag |
 | `proceduralize()` | Skill acquisition | Cluster recurring successful episodes → L3 playbook | CoALA / Voyager |
 | `recall()` | Retrieval | Two-tier query (lightweight→deep), reflection-gated | HyMem |
 | `link()` | Association | Add an L4 edge (Zettelkasten) | A-MEM |
@@ -139,7 +130,7 @@ A_i = α·sim(query, item)                 # semantic similarity (cosine)
     + β·recency(now, last_access)        # base-level recency
     + γ·log(1 + access_count)            # base-level frequency
     + δ·graph_centrality(item)           # associative boosting (L4)
-    + ε·type_boost                       # layer/type prior (e.g. code_symbol for code queries)
+    + ε·type_boost                       # layer/type prior (e.g. playbook for how-to queries)
     + noise
 ```
 
@@ -163,14 +154,14 @@ memories(id, layer, type, content, summary, tags[JSON], metadata[JSON],
 edges(id, src_id, relation, dst_id, weight, valid_from, valid_to, metadata[JSON])
          # relations: operates_on (episode/fact → resource), produced_from
          # (fact → source episode), supersedes (old → new), abstracts (L5),
-         # calls / imports (code symbol → symbol, projected from code_refs),
          # related_to (worker semantic linking / explicit link)
-code_symbols(memory_id PK→memories, file_path, symbol_kind, qualified_name,
-             signature, docstring, line_start, line_end, language)
-code_refs(src_symbol, dst_symbol, ref_kind)              # calls / imports (same-file)
-index_state(file_path, body_hash, indexed_at)            # incremental re-index
 meta(key, value)
 ```
+
+Databases written before the code indexer was removed keep its `code_symbols`,
+`code_refs` and `index_state` tables. Opening one deletes the `code_symbol` and
+`code_file` memories it holds — once, through the normal delete path — and leaves the
+tables in place.
 
 Vectors are persisted as little-endian float32 BLOBs in `memories.embedding`.
 The **in-process brute-force cosine index** (`storage/vector_index.go`) is lazy:
@@ -235,36 +226,33 @@ zero model downloads** — critical for reproducible CI. (The Python port's
 sentence-transformers provider was dropped in the Go rewrite; point `http`/`ollama` at a
 local embedding server instead.)
 
-## 7. Code indexing sub-system (the codebase RAG half of L2)
+## 7. Memory about code
+
+LadyM does not parse code. Symbols, callers and imports are derived from source and
+belong to a code indexer — for ProjAnvil projects,
+[SCV](https://github.com/ProjAnvil/SCV). LadyM keeps what source cannot tell you: why a
+change was made, what broke last time, what a call chain means.
+
+A memory cites a code entity as a **path resource**. `RecordOperation` with
+`Metadata["resource_identity"] = "path"` resolves each resource name by exact match only
+(`operations.ResolvePathResource`: id = `path:<sha256(workspace\0name)>`), so no vector
+search, alias growth or similarity merge touches it — a changed signature is a different
+entity. `recall_ops` finds the history again by the same key, and falls back to plain
+recall when the key is unknown.
 
 ```
-walk repo (respect .gitignore)
-    └── for each source file
-          ├── hash body → skip if unchanged (incremental, via index_state)
-          ├── parse AST with tree-sitter (language auto-detected)
-          ├── extract symbols: module / class / function / method
-          │     with qualified_name, signature, docstring, span
-          ├── extract cross-refs: calls, imports, defines  → code_refs
-          ├── build per-symbol text = signature + docstring + first 40 body lines
-          ├── embed text → memories(L2, type=code_symbol)
-          └── file-level summary → memories(L2, type=code_file)
+RecordOperation{
+    Action: "refactor",
+    Resources: ["fn:engine.Engine#Recall(query string, topK int, workspace string)"],
+    Metadata: {"resource_identity": "path"},
+}
+    └── L1 episode ──operates_on──▶ resource(path, content = the key)
+
+recall_ops(resource = the same key) → the episodes that operate on that entity
 ```
 
-`recall("auth login flow")` then returns the relevant symbols *and* their same-file
-callers/callees via the L4 graph expansion (`code_refs` are projected into `calls`/`imports`
-edges at index time; cross-file ref extraction is future work) — no `grep` or `read`
-needed in the agent's turn. Re-indexing a changed file first purges that file's stale
-symbol memories, `code_symbols` rows and `code_refs` (`DeleteCodeArtifactsByFile`), so
-removed symbols do not linger.
-
-Parsing uses [gotreesitter](https://github.com/odvcencio/gotreesitter), a pure-Go tree-sitter
-runtime that loads the same parse tables as upstream tree-sitter — full symbol extraction
-for Python, JavaScript, TypeScript, Go, Rust, Java, C, C++; languages without a grammar
-spec degrade gracefully to line-window chunking.
-
-Indexing takes a **cross-process single-flight lock** (`<db>.index.lock`, `flock`
-non-blocking): a second concurrent indexer fails fast with `IndexInProgressError` instead
-of thrashing the same database.
+Path identity is set by the Go SDK and by `ladym hook` in canonical capture mode; the MCP
+and HTTP `record_event` tools create ordinary named resources.
 
 ## 8. Front-ends (how agents talk to LadyM)
 
@@ -283,22 +271,22 @@ All front-ends call the same `engine` package so behaviour is identical:
   fuzzy alias resolution/merging. There is no automatic migration. Tool success or
   Stop only means observed, never a verified task or skill; explicit verified task
   evidence is required for proceduralization. Capture redaction is still deferred.
-- **MCP server** (`ladym serve`, JSON-RPC 2.0 over stdio) — ten tools: `recall`,
+- **MCP server** (`ladym serve`, JSON-RPC 2.0 over stdio) — eight core tools: `recall`,
   `recall_ops`, `remember`, `record_event` (optional `resources`/`action_class` slots),
-  `search_code`, `index_code`, `consolidate`, `stats`, `link`,
-  `forget`. Drop into any MCP-aware agent (Claude Code, Cursor, Kimi Code, …).
+  `consolidate`, `stats`, `link`, `forget`, plus the evidence, claim, topic and
+  maintenance tools. Drop into any MCP-aware agent (Claude Code, Cursor, Kimi Code, …).
   Recall preserves the old fields and adds workspace/timestamps plus only these
   metadata keys: `session_id`, `source_episode`, `source_episodes`, `knowledge_status`,
   `evidence_missing`, `verified_at`, `action_class`, `tool_outcome`, `task_outcome`.
   Arbitrary metadata is not echoed over MCP. HTTP/Go Memory metadata remains intact.
 - **CLI** (cobra) — `ladym init` (create `.ladyM/` db, migrate legacy flat db,
   update `.gitignore`), `ladym recall "auth flow"`, `ladym recall-ops --resource "ladym.db" --action migrate`,
-  `ladym index ./src`, `ladym remember "..."`,
+  `ladym remember "..."`,
   `ladym record`, `ladym consolidate`, `ladym worker`, `ladym stats`, `ladym config`,
   `ladym doctor` (read-only install diagnostics).
 - **Go SDK** — the `ladym` package is a one-import facade:
   `eng, _ := ladym.NewEngine(ladym.DefaultConfig()); resp, _ := eng.Recall(...)`,
-  plus one-shot helpers (`ladym.Recall`, `ladym.Remember`, `ladym.IndexCode`) and
+  plus one-shot helpers (`ladym.Recall`, `ladym.Remember`) and
   `ladym.NewEngineWithModels` for host-model injection (`adapter.ModelRouting`,
   langchain-golang partners).
 - **Claude Code Skill** — `skills/ladym-recall.md`, so a skill can pull workspace memory
@@ -322,7 +310,7 @@ All front-ends call the same `engine` package so behaviour is identical:
 ```
 github.com/ProjAnvil/LadyM
 ├── cmd/ladym/        CLI entry point
-├── cli/              cobra CLI (remember/record/recall/index/consolidate/stats/forget/link/serve/worker/config)
+├── cli/              cobra CLI (remember/record/recall/consolidate/stats/forget/link/serve/worker/config)
 ├── mcp/              MCP server (JSON-RPC 2.0 over stdio)
 ├── api/              HTTP data plane (serve --http): /api/* endpoints, Basic auth, embedded console at /
 ├── console/          management console (Vue 3 + Vite; dist/ committed, go:embed'ed)
@@ -335,7 +323,6 @@ github.com/ProjAnvil/LadyM
 ├── storage/          SQLite store, in-process vector index, embedding providers
 ├── hook/             harness lifecycle-hook parsing + OperationEvent mapping
 ├── plugins/          Claude Code + Codex plugin directories and marketplace catalog
-├── code/             codebase indexer (gotreesitter symbols + chunk fallback + cross-process lock)
 ├── config/           Config structs, TOML+env loading, secret stripping
 ├── secrets/          AES-256-GCM encrypted secret store (~/.ladyM/)
 ├── schema/           core data models
@@ -359,13 +346,13 @@ differences are deliberate trade-offs:
 | Python (0.2.x, `python` branch) | Go (≥ 0.3.0) |
 |---|---|
 | `sqlite-vec` loadable extension (persistent ANN) | pure-Go `InMemoryVectorIndex` (brute-force cosine); persisted BLOBs, lazy snapshot/generation refresh; `prefer_sqlite_vec` accepted but inert |
-| tree-sitter + `tree-sitter-language-pack` (native) | gotreesitter — pure-Go runtime loading the same parse tables; same AST-level extraction, no cgo |
+| code indexing (`index_code`, `search_code`; tree-sitter + `tree-sitter-language-pack`) | removed on purpose — LadyM stores memory only and ships no parser; code structure comes from a code indexer, and memories cite code entities by key ([§7](#7-memory-about-code)) |
 | sentence-transformers (`embedding.provider="st"`) | returns a clear error — use `provider="http"`/`"ollama"` against a local endpoint |
 | langchain `ChatOpenAI`/`ChatAnthropic`/`ChatOllama` | [langchain-golang](https://github.com/ProjAnvil/langchain-golang) partner chat models with provider-native structured output; `llm.provider="http"` keeps the hand-rolled net/http client as an escape hatch |
 | langgraph integration (`ladym.langgraph`, Python) | `langgraph` Go package: `CreateTools` / `CreateRecallNode` / `CreateRetainNode` |
 | OpenAI endpoint | langchain-golang's OpenAI partner defaults to the Responses API; LadyM switches it to `/chat/completions` for parity with OpenAI-compatible servers |
 | `structured_method=function_calling` on OpenAI | native json_schema response_format instead of function calling; equivalent-or-stricter |
-| sqlite3 (C) | `modernc.org/sqlite` (pure Go) — preserves the "no native toolchain" property; slower for very large bulk indexing |
+| sqlite3 (C) | `modernc.org/sqlite` (pure Go) — preserves the "no native toolchain" property; slower for very large bulk writes |
 
 ## 11. Why this design is sound (mapping back to evidence)
 
@@ -378,8 +365,6 @@ differences are deliberate trade-offs:
   graph maintenance; mem0's `ADD/UPDATE/DELETE/NOOP` is the proven primitive. Processed
   episodes carry a `consolidated_at` metadata stamp, so a cycle scans the backlog, not the
   store — and a stamp lost to an aborted pass simply means the episode is picked up next time.
-- **Code is just typed semantic memory** — RepoGraph/code-graph-rag confirm tree-sitter
-  symbols + cross-ref graph + embeddings beat flat chunking for repo-level retrieval.
 - **Local-first, deterministic tests** — the hashing embedding keeps the test suite hermetic,
   which is what makes "enough tests to back it up" actually feasible.
 

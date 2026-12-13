@@ -12,8 +12,8 @@ import (
 	"github.com/ProjAnvil/LadyM/secrets"
 )
 
-// insertParentMemories adds minimal memory rows so edge/symbol inserts
-// satisfy the foreign-key constraints.
+// insertParentMemories adds minimal memory rows so edge inserts satisfy the
+// foreign-key constraints.
 func insertParentMemories(t *testing.T, s *SQLiteStore, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
@@ -47,9 +47,6 @@ func TestStoreErrorsOnClosedDB(t *testing.T) {
 		"TouchMemories": func() error { return s.TouchMemories([]string{"x"}, 1) },
 		"Ping":          func() error { return s.Ping() },
 		"PutEdge":       func() error { return s.PutEdge(e) },
-		"PutCodeSymbol": func() error { return s.PutCodeSymbol(&schema.CodeSymbol{MemoryID: "m"}) },
-		"PutCodeRefs":   func() error { return s.PutCodeRefs([]*schema.CodeRef{{SrcSymbol: "a"}}) },
-		"SetIndexed":    func() error { return s.SetIndexed("f", "h", 1) },
 		"SetMeta":       func() error { return s.SetMeta("k", "v") },
 	}
 	for name, fn := range checks {
@@ -67,11 +64,6 @@ func TestStoreErrorsOnClosedDB(t *testing.T) {
 		"Neighbors":      func() error { _, err := s.Neighbors("x", ""); return err },
 		"CountEdges":     func() error { _, err := s.CountEdges(); return err },
 		"NeighborCounts": func() error { _, err := s.NeighborCounts(); return err },
-		"SymbolsForFile": func() error { _, err := s.SymbolsForFile("f"); return err },
-		"RefsOut":        func() error { _, err := s.RefsForSymbol("s", "out"); return err },
-		"RefsIn":         func() error { _, err := s.RefsForSymbol("s", "in"); return err },
-		"RefsBoth":       func() error { _, err := s.RefsForSymbol("s", "both"); return err },
-		"GetIndexedHash": func() error { _, err := s.GetIndexedHash("f"); return err },
 		"Workspaces":     func() error { _, err := s.Workspaces(); return err },
 		"GetMeta":        func() error { _, err := s.GetMeta("k"); return err },
 	}
@@ -147,19 +139,6 @@ func TestScanEdgeNilMetaAndValidTo(t *testing.T) {
 	}
 	if got.Metadata == nil || len(got.Metadata) != 0 {
 		t.Errorf("Metadata = %v, want empty non-nil", got.Metadata)
-	}
-}
-
-func TestSymbolsForFileTypeMismatch(t *testing.T) {
-	s := openTestStore(t)
-	insertParentMemories(t, s, "m")
-	if _, err := s.db.Exec(
-		`INSERT INTO code_symbols (memory_id, file_path, symbol_kind, qualified_name, line_start)
-		 VALUES ('m', 'f.go', 'function', 'pkg.F', 'notanum')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SymbolsForFile("f.go"); err == nil {
-		t.Error("SymbolsForFile: expected scan error")
 	}
 }
 

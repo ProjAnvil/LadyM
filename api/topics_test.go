@@ -39,7 +39,7 @@ func TestTopicHTTPAndSDKLoopback(t *testing.T) {
 			if err := e.Store.PutUser(&schema.User{Username: "alice", Workspace: "owned"}); err != nil {
 				t.Fatal(err)
 			}
-			m := schema.NewMemory(schema.LayerSemantic, schema.TypeCodeSymbol)
+			m := schema.NewMemory(schema.LayerSemantic, schema.TypeFact)
 			m.Workspace, m.Content = "owned", "ExactLoopbackSymbol"
 			if err := e.Store.PutMemory(m, nil); err != nil {
 				t.Fatal(err)

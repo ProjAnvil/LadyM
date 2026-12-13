@@ -6,6 +6,65 @@ All notable changes to LadyM are documented in this file. The structure follows
 
 ## [Unreleased]
 
+LadyM stops parsing code and does memory storage only. Symbols, callers and imports are
+derived from source and belong to a code indexer — for ProjAnvil projects,
+[SCV](https://github.com/ProjAnvil/SCV). **This is a breaking change**
+([#1](https://github.com/ProjAnvil/LadyM/issues/1)): every surface below is gone, with no
+deprecated stub.
+
+### Removed
+
+- The code indexer and everything that reached it.
+  - Go: package `code`; `Engine.IndexCode`, `Engine.SearchCode`, `Stats.CodeSymbols`;
+    `ladym.IndexCode`, `ladym.CodeIndexConfig`, `ladym.CodeSymbol`;
+    `config.CodeIndexConfig`; `schema.CodeSymbol`, `schema.CodeRef`; the indexer-only
+    `Store` methods (`PutCodeSymbol`, `PutCodeRefs`, `SymbolsForFile`, `RefsForSymbol`,
+    `CountCodeSymbols`, `GetIndexedHash`, `SetIndexed`, `TryAcquireIndexLock`,
+    `DeleteMemoriesByTypeSource`, `DeleteSymbolMemories`, `DeleteCodeArtifactsByFile`)
+    and `storage.ErrIndexLockHeld`.
+  - CLI: `ladym index`, `recall --code`, and the "code symbols" count in `ladym stats`.
+  - HTTP: `POST /api/search_code`, `POST /api/index_code`, and `code_only` on
+    `POST /api/recall`.
+  - MCP: the tools `search_code` and `index_code`, and the `code_only` argument of
+    `recall`.
+  - LangGraph: the `search_code` tool. `langgraph.CreateTools` returns `recall_memory`
+    and `remember_fact`.
+  - Go, Python and TypeScript HTTP clients: `CodeOnly` / `code_only` on recall and
+    `code_symbols` in stats. The Python MCP wrapper and the Hermes provider: their
+    `search_code` and `index_code`.
+  - Console: the "Code symbols" card and the `code_file` / `code_symbol` type filters.
+  - The `[code_index]` config block.
+- `github.com/odvcencio/gotreesitter` is no longer a dependency. The linux/amd64 `ladym`
+  binary shrinks from 58.94 MB to 33.28 MB (stripped, `CGO_ENABLED=0`).
+- Recall no longer boosts the code types for code-sounding queries, and tier-2 expansion
+  no longer pulls the `code_file` memory behind a `code_symbol` hit.
+
+### Changed
+
+- Opening a store deletes the memories that earlier indexes wrote (`code_symbol`,
+  `code_file`) once per database, through the normal delete path. Edges go with them, and
+  a memory that cited one as evidence is marked stale. The purge logs
+  `[ladym.storage] removed code-index memories: N`; a purge that fails marks nothing and
+  runs again on the next open. The `code_symbols`, `code_refs` and `index_state` tables
+  stay in databases that have them.
+- A `[code_index]` block in `ladym.toml` still loads and now prints
+  `WARNING: ignoring [code_index]: LadyM no longer indexes codebases; code structure comes from SCV`.
+
+### Upgrade notes
+
+- **woca**: `partners/internal/ladym` calls `Engine.SearchCode` and `Engine.IndexCode`,
+  and its `memory.Engine` interface declares both. Drop them and the `search_code` /
+  `index_code` agent tools before bumping LadyM.
+- Agents, skills and clients that called the removed tools now get the unknown-tool
+  error. Remove them from their configuration.
+- `schema.TypeCodeFile` and `schema.TypeCodeSymbol` stay, so existing rows and caller
+  code keep parsing.
+- To keep a memory attached to a code entity, record an operation against the indexer's
+  key for it with `resource_identity = "path"` and query it with `recall_ops` (README,
+  "Memory about code").
+- The Python edition (0.2.x, the `python` branch) still has `index_code` and
+  `search_code`. The Go edition diverges on purpose.
+
 ## [0.10.1] - 2026-12-08
 
 A maintenance patch: LadyM moves from langchain-golang v0.7.0 to v0.16.0. The

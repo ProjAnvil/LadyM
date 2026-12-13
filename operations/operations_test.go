@@ -28,10 +28,6 @@ func TestFrequencyFactor(t *testing.T) {
 }
 
 func TestInferQueryTypes(t *testing.T) {
-	code := InferQueryTypes("where is the login function")
-	if len(code) != 2 || code[0] != schema.TypeCodeSymbol {
-		t.Errorf("code query types = %v", code)
-	}
 	howto := InferQueryTypes("how do i deploy")
 	if len(howto) != 1 || howto[0] != schema.TypePlaybook {
 		t.Errorf("howto query types = %v", howto)

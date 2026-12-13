@@ -62,19 +62,10 @@ func ActivationScore(mem *schema.Memory, querySimilarity float64, w config.Activ
 		TypeBoostForQuery(mem, queryTypes, w.TypeBoost)
 }
 
-// InferQueryTypes heuristically detects whether a query is about code (boosting
-// code_symbol/code_file) or a how-to (boosting playbook).
+// InferQueryTypes heuristically detects whether a query is about a how-to
+// (boosting playbooks).
 func InferQueryTypes(query string) []schema.MemoryType {
 	q := strings.ToLower(query)
-	codeSignals := []string{
-		"function", "class", "method", "def ", "import", "module", "api", "endpoint",
-		"variable", "implement", "where is", "where defined", "signature", "call",
-	}
-	for _, s := range codeSignals {
-		if strings.Contains(q, s) {
-			return []schema.MemoryType{schema.TypeCodeSymbol, schema.TypeCodeFile}
-		}
-	}
 	for _, s := range []string{"how to", "how do i", "steps", "procedure", "playbook"} {
 		if strings.Contains(q, s) {
 			return []schema.MemoryType{schema.TypePlaybook}

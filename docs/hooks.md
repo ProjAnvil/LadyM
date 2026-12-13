@@ -77,7 +77,7 @@ Claude Code 捕获全部五类（PostToolUseFailure 独立成事件）；Codex �
 
 所有普通 hook 事件（包括 Stop）均标 `knowledge_status=observed`。PostToolUse / PostToolUseFailure 额外记录 `tool_outcome=success/fail`，兼容原 `outcome`。工具成功或回合结束不代表任务成功/已验证；tool_response 即使声称 verified 也只作为观察文本保存，不会生成 `verified_at` 或 `task_outcome`。现有程序化提取不会把仅工具成功的 hook 当作成功轨迹；只有可信 Go SDK 调用者显式提交 `knowledge_status=verified` 和 `task_outcome=success` 才满足该验证条件。
 
-MCP recall/search_code/recall_ops 的 memory 保留原字段，并增加 workspace、created_at、updated_at 和白名单 metadata：`session_id`, `source_episode`, `source_episodes`, `knowledge_status`, `evidence_missing`, `verified_at`, `action_class`, `tool_outcome`, `task_outcome`。列表/布尔/时间值不变形。未知元数据、cwd、transcript_path、原始 tool input、密码等不回显；没有新增通用 metadata 输入接口。这不是 content/observation 的脱敏机制。
+MCP recall/recall_ops 的 memory 保留原字段，并增加 workspace、created_at、updated_at 和白名单 metadata：`session_id`, `source_episode`, `source_episodes`, `knowledge_status`, `evidence_missing`, `verified_at`, `action_class`, `tool_outcome`, `task_outcome`。列表/布尔/时间值不变形。未知元数据、cwd、transcript_path、原始 tool input、密码等不回显；没有新增通用 metadata 输入接口。这不是 content/observation 的脱敏机制。
 
 ## 验证
 

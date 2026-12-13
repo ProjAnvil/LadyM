@@ -74,9 +74,8 @@ Hermes profiles are isolated and `hermes backup` covers the database
 
 ## Tools exposed to the model
 
-`ladym_recall`, `ladym_remember`, `ladym_record_event`, `ladym_search_code`,
-`ladym_index_code`, `ladym_forget` (OpenAI function-calling schemas; see
-`provider.get_tool_schemas()`).
+`ladym_recall`, `ladym_remember`, `ladym_record_event`, `ladym_forget`
+(OpenAI function-calling schemas; see `provider.get_tool_schemas()`).
 
 ## CLI
 

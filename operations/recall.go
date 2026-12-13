@@ -290,46 +290,6 @@ func tier2Expand(store storage.Store, tier1 []*schema.RecallResult, cfg *config.
 			}
 		}
 	}
-
-	var filesByPath map[string]*schema.Memory
-	for _, memID := range slices.Sorted(maps.Keys(memories)) {
-		if inspected >= budget {
-			break
-		}
-		mem := memories[memID]
-		if mem.Type != schema.TypeCodeSymbol {
-			continue
-		}
-		filePath := mem.MetaString("file_path")
-		if filePath == "" {
-			continue
-		}
-		if filesByPath == nil {
-			files, err := store.IterMemories(workspace, "", string(schema.TypeCodeFile))
-			if err != nil {
-				return nil, err
-			}
-			slices.SortFunc(files, func(a, b *schema.Memory) int { return cmp.Compare(a.ID, b.ID) })
-			filesByPath = map[string]*schema.Memory{}
-			for _, m := range files {
-				if !eligibleRecallMemory(m, filter) || filesByPath[m.MetaString("file_path")] != nil {
-					continue
-				}
-				fresh, err := storage.IsFresh(store, m, schema.Now())
-				if err != nil {
-					return nil, err
-				}
-				if fresh {
-					filesByPath[m.MetaString("file_path")] = m
-				}
-			}
-		}
-		if m := filesByPath[filePath]; m != nil && !seen[m.ID] {
-			seen[m.ID] = true
-			inspected++
-			out = append(out, expandedItem{Memory: m, Sim: 0.1, Via: []string{memID, m.ID}})
-		}
-	}
 	return out, nil
 }
 

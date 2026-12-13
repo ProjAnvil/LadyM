@@ -31,7 +31,6 @@
 |---|------|------|------|------|
 | S01 | 写入→召回闭环(fact) | L2 | MCP+CLI | 否 |
 | S02 | episodic 记录与召回 | L1 | MCP+CLI | 否 |
-| S03 | 代码索引与符号召回 | L2(code) | MCP+CLI | 否 |
 | S04 | consolidate L1→L2 | L1→L2 | MCP+CLI | 否 |
 | S05 | proceduralize→playbook | L3 | CLI worker | 否 |
 | S06 | link + tier2 扩展 | L4 | MCP+CLI | 否 |
@@ -40,7 +39,6 @@
 | S09 | attention gate:drop 矩阵 | gate | MCP+CLI+SDK | 否 |
 | S10 | forget 删除 | 维护 | MCP+CLI | 否 |
 | S11 | workspace 隔离 | 隔离 | MCP+CLI | 否 |
-| S12 | 增量索引 | L2(code) | MCP+CLI | 否 |
 | S13 | 空召回/不崩溃 | 健壮性 | MCP+CLI | 否 |
 | S14 | MCP↔CLI 一致性 | 一致性 | 跨路径 | 否 |
 | S15 | decay 不伤 L2/L3 | 衰减 | CLI worker | 否 |

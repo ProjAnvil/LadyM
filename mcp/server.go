@@ -164,8 +164,6 @@ func strDefProp(def string) map[string]any {
 
 func intProp(def int) map[string]any { return map[string]any{"type": "integer", "default": def} }
 
-func boolProp(def bool) map[string]any { return map[string]any{"type": "boolean", "default": def} }
-
 func numProp(def float64) map[string]any {
 	return map[string]any{"type": "number", "default": def}
 }
@@ -179,11 +177,9 @@ func (s *server) tools() []toolDef {
 		{
 			Name: "recall",
 			Description: "Recall memories matching a natural-language query.\n\n" +
-				"Use code_only=true to restrict to codebase analysis (symbols + file summaries). " +
 				"Returns ranked results with tier (1=lightweight, 2=deep) and activation score.",
 			InputSchema: objSchema(map[string]any{
-				"query": strProp(), "top_k": intProp(8),
-				"code_only": boolProp(false), "workspace": strProp(),
+				"query": strProp(), "top_k": intProp(8), "workspace": strProp(),
 			}, "query"),
 		},
 		{
@@ -214,22 +210,6 @@ func (s *server) tools() []toolDef {
 				"tags": strListProp(), "workspace": strProp(),
 				"resources": strListProp(), "action_class": strProp(),
 			}, "agent", "action"),
-		},
-		{
-			Name:        "search_code",
-			Description: "Search indexed code symbols + file summaries by keyword.",
-			InputSchema: objSchema(map[string]any{
-				"query": strProp(), "top_k": intProp(10), "workspace": strProp(),
-			}, "query"),
-		},
-		{
-			Name: "index_code",
-			Description: "Index (or re-index) a codebase at root. Incremental by default; pass " +
-				"force=true to rebuild from scratch. languages filters by language id.",
-			InputSchema: objSchema(map[string]any{
-				"root": strProp(), "force": boolProp(false),
-				"languages": strListProp(), "workspace": strProp(),
-			}, "root"),
 		},
 		{
 			Name:        "consolidate",
@@ -294,12 +274,6 @@ func (s *server) call(name string, args map[string]any) (string, error) {
 		}
 		return def
 	}
-	getBool := func(k string, def bool) bool {
-		if v, ok := args[k].(bool); ok {
-			return v
-		}
-		return def
-	}
 	getFloat := func(k string, def float64) float64 {
 		if v, ok := args[k].(float64); ok {
 			return v
@@ -324,15 +298,8 @@ func (s *server) call(name string, args map[string]any) (string, error) {
 	case "recall":
 		query := getStr("query", "")
 		topK := getInt("top_k", 8)
-		codeOnly := getBool("code_only", false)
 		ws := getStr("workspace", "")
-		var resp *schema.RecallResponse
-		var err error
-		if codeOnly {
-			resp, err = s.eng.SearchCode(query, topK, ws)
-		} else {
-			resp, err = s.eng.Recall(query, ws, topK, nil, nil, 0)
-		}
+		resp, err := s.eng.Recall(query, ws, topK, nil, nil, 0)
 		if err != nil {
 			return "", err
 		}
@@ -382,25 +349,6 @@ func (s *server) call(name string, args map[string]any) (string, error) {
 			return "", err
 		}
 		return mustJSON(map[string]any{"id": m.ID, "layer": m.Layer, "type": m.Type}), nil
-	case "search_code":
-		resp, err := s.eng.SearchCode(getStr("query", ""), getInt("top_k", 10), getStr("workspace", ""))
-		if err != nil {
-			return "", err
-		}
-		return mustJSON(map[string]any{
-			"results": recallResultsJSON(resp.Results), "elapsed_ms": resp.ElapsedMs,
-		}), nil
-	case "index_code":
-		report, err := s.eng.IndexCode(getStr("root", ""), getBool("force", false), getStr("workspace", ""), getStrList("languages"))
-		if err != nil {
-			return "", err
-		}
-		return mustJSON(map[string]any{
-			"files_seen": report.FilesSeen, "files_indexed": report.FilesIndexed,
-			"files_skipped_unchanged": report.FilesSkippedUnchanged,
-			"symbols_written":         report.SymbolsWritten, "refs_written": report.RefsWritten,
-			"elapsed_ms": report.ElapsedMs, "errors": report.Errors,
-		}), nil
 	case "consolidate":
 		report, err := s.eng.Consolidate(getStr("workspace", ""), getFloat("since", 0))
 		if err != nil {

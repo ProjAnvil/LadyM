@@ -143,30 +143,6 @@ func TestSQLiteNeighborCountsIgnoresNullEndpoint(t *testing.T) {
 	}
 }
 
-// TestSQLiteRefsForSymbolScanError: NULL endpoints in code_refs fail the
-// scan on both the "out" and the "in" direction.
-func TestSQLiteRefsForSymbolScanError(t *testing.T) {
-	s := openTestStore(t)
-	if _, err := s.db.Exec("ALTER TABLE code_refs RENAME TO code_refs_orig"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(
-		"CREATE TABLE code_refs (src_symbol TEXT, dst_symbol TEXT, ref_kind TEXT)"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(
-		`INSERT INTO code_refs (src_symbol, dst_symbol, ref_kind) VALUES
-		 ('a', NULL, 'calls'), (NULL, 'b', 'calls')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RefsForSymbol("a", "out"); err == nil {
-		t.Error("RefsForSymbol(out): expected scan error for NULL dst_symbol")
-	}
-	if _, err := s.RefsForSymbol("b", "in"); err == nil {
-		t.Error("RefsForSymbol(in): expected scan error for NULL src_symbol")
-	}
-}
-
 // Failed scans must surface and leave the index cold for a later retry.
 func TestWarmIndexRejectsUnscannableRows(t *testing.T) {
 	s := openTestStore(t)
