@@ -36,10 +36,10 @@ deprecated stub.
     `search_code` and `index_code`.
   - Console: the "Code symbols" card and the `code_file` / `code_symbol` type filters.
   - The `[code_index]` config block.
-- `github.com/odvcencio/gotreesitter` is no longer a dependency. Every edition is 25.66 MB
-  smaller on linux/amd64 (stripped, `CGO_ENABLED=0`): `ladym` goes from 58.94 MB to
-  33.28 MB, the personal edition with the embedded CJK dictionary from 91.30 MB to
-  65.64 MB, and the enterprise edition from 54.73 MB to 29.07 MB.
+- `github.com/odvcencio/gotreesitter` is no longer a dependency. Every edition is 25.81 MB
+  smaller on linux/amd64 (stripped release binaries): `ladym` goes from 58.69 MB to
+  32.88 MB, the personal edition with the embedded CJK dictionary from 91.05 MB to
+  65.24 MB, and the enterprise edition from 54.48 MB to 28.67 MB.
 - Recall no longer boosts the code types for code-sounding queries, and tier-2 expansion
   no longer pulls the `code_file` memory behind a `code_symbol` hit.
 

@@ -29,7 +29,7 @@ code indexer, and LadyM keeps what source cannot tell you, attached to code enti
 
 **Breaking:** LadyM does memory only. The code indexer is removed from both editions and from
 every front-end — CLI, HTTP, MCP, LangGraph, the clients and the console — and with it the
-tree-sitter dependency, which makes the linux/amd64 binary 25.66 MB smaller. Symbols,
+tree-sitter dependency, which makes the linux/amd64 binary 25.81 MB smaller. Symbols,
 callers and imports belong to a code indexer; LadyM keeps what source cannot tell you,
 attached to code entities by key ([memory about code](#memory-about-code)). Read the
 [release notes](docs/releases/v0.11.0.md) and the [changelog](CHANGELOG.md) before

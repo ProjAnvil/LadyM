@@ -28,7 +28,7 @@ LadyM 只做记忆，不解析代码：符号、调用关系、import 来自代�
 
 **破坏性变更**：LadyM 只做记忆。个人版与企业版、所有前端（CLI、HTTP、MCP、LangGraph、
 各语言客户端与 console）的代码索引器都已移除，tree-sitter 依赖随之去掉，linux/amd64
-二进制小了 25.66 MB。符号、调用关系、import 交给代码索引器；LadyM 保存源码说不清的东西，
+二进制小了 25.81 MB。符号、调用关系、import 交给代码索引器；LadyM 保存源码说不清的东西，
 并挂在代码实体上（见[代码相关记忆](#代码相关记忆)）。升级前请读
 [发布说明](docs/releases/v0.11.0.md)（英文）与 [CHANGELOG](CHANGELOG.md)：打开数据库时
 会删除旧版本索引器写入的记忆。
