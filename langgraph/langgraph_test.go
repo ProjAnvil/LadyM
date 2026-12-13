@@ -359,6 +359,47 @@ func TestRetainNodeWorkspaceOverride(t *testing.T) {
 	}
 }
 
+// TestCreateToolsRememberUsesWorkspaceOverride: the workspace given to
+// CreateTools binds remember_fact as well as recall_memory.
+func TestCreateToolsRememberUsesWorkspaceOverride(t *testing.T) {
+	eng := newTestEngine(t)
+	tools, err := CreateTools(eng, "team-override", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range tools {
+		if tl.Name() != "remember_fact" {
+			continue
+		}
+		res, err := tl.Invoke(t.Context(), map[string]any{"content": "quixplorer keys rotate with --force"})
+		if err != nil || !strings.Contains(res.Content, "stored id=") {
+			t.Fatalf("remember_fact: %q, %v", res.Content, err)
+		}
+	}
+	resp, err := eng.Recall("quixplorer keys", "team-override", 5, nil, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range resp.Results {
+		if strings.Contains(r.Memory.Content, "quixplorer keys rotate") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("fact not remembered in override workspace: %v", resp.Results)
+	}
+	resp, err = eng.Recall("quixplorer keys", eng.Config.Workspace, 5, nil, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range resp.Results {
+		if strings.Contains(r.Memory.Content, "quixplorer keys rotate") {
+			t.Fatalf("fact leaked into default workspace: %v", r.Memory)
+		}
+	}
+}
+
 func TestRetainNodeEngineError(t *testing.T) {
 	eng, err := engine.New(config.ForTesting(t.TempDir()))
 	if err != nil {

@@ -77,7 +77,7 @@ func CreateTools(eng *engine.Engine, workspace string, defaultTopK int) ([]lctoo
 			"Subject to ladyM's attention gate: low-value or duplicate content may "+
 			"be dropped or rewritten automatically.",
 		func(ctx context.Context, in rememberArgs) (lctools.Result, error) {
-			m, err := eng.Remember(in.Content, schema.LayerSemantic, schema.TypeFact, in.Tags, nil, "langgraph-tool", "")
+			m, err := eng.Scope(ws).Remember(in.Content, schema.LayerSemantic, schema.TypeFact, in.Tags, nil, "langgraph-tool", "")
 			if err != nil {
 				return lctools.Result{}, err
 			}

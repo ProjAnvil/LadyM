@@ -50,6 +50,12 @@ deprecated stub.
 - A `[code_index]` block in `ladym.toml` still loads and now prints
   `WARNING: ignoring [code_index]: LadyM no longer indexes codebases; code structure comes from SCV`.
 
+### Fixed
+
+- LangGraph `remember_fact` wrote to the engine's default workspace even when
+  `langgraph.CreateTools` was given another one, while `recall_memory` read the workspace it
+  was given. Both now use it.
+
 ### Upgrade notes
 
 - **woca**: `partners/internal/ladym` calls `Engine.SearchCode` and `Engine.IndexCode`,
