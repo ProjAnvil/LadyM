@@ -6,6 +6,8 @@ All notable changes to LadyM are documented in this file. The structure follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-13
+
 LadyM stops parsing code and does memory storage only. Symbols, callers and imports are
 derived from source and belong to a code indexer — for ProjAnvil projects,
 [SCV](https://github.com/ProjAnvil/SCV). **This is a breaking change**
@@ -34,8 +36,10 @@ deprecated stub.
     `search_code` and `index_code`.
   - Console: the "Code symbols" card and the `code_file` / `code_symbol` type filters.
   - The `[code_index]` config block.
-- `github.com/odvcencio/gotreesitter` is no longer a dependency. The linux/amd64 `ladym`
-  binary shrinks from 58.94 MB to 33.28 MB (stripped, `CGO_ENABLED=0`).
+- `github.com/odvcencio/gotreesitter` is no longer a dependency. Every edition is 25.66 MB
+  smaller on linux/amd64 (stripped, `CGO_ENABLED=0`): `ladym` goes from 58.94 MB to
+  33.28 MB, the personal edition with the embedded CJK dictionary from 91.30 MB to
+  65.64 MB, and the enterprise edition from 54.73 MB to 29.07 MB.
 - Recall no longer boosts the code types for code-sounding queries, and tier-2 expansion
   no longer pulls the `code_file` memory behind a `code_symbol` hit.
 
@@ -49,6 +53,8 @@ deprecated stub.
   stay in databases that have them.
 - A `[code_index]` block in `ladym.toml` still loads and now prints
   `WARNING: ignoring [code_index]: LadyM no longer indexes codebases; code structure comes from SCV`.
+- `docs/langgraph-integration.md` documents the Go `langgraph` package instead of the
+  Python module.
 
 ### Fixed
 
@@ -70,6 +76,13 @@ deprecated stub.
   "Memory about code").
 - The Python edition (0.2.x, the `python` branch) still has `index_code` and
   `search_code`. The Go edition diverges on purpose.
+- The purge runs once per database. A v0.10.x process that keeps indexing writes
+  `code_symbol` memories again, and v0.11.0 does not remove them a second time. A v0.10.x
+  binary still opens the database, but it does not re-index unchanged files without
+  `ladym index --force`.
+
+Read the [full release notes](docs/releases/v0.11.0.md) for what each removed call does
+now.
 
 ## [0.10.1] - 2026-12-08
 
@@ -162,7 +175,8 @@ the rollback-window write freeze and downgrade limitations.
 
 Earlier release history is available in [GitHub Releases].
 
-[Unreleased]: https://github.com/ProjAnvil/LadyM/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/ProjAnvil/LadyM/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/ProjAnvil/LadyM/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/ProjAnvil/LadyM/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/ProjAnvil/LadyM/compare/v0.8.4...v0.10.0
 [GitHub Releases]: https://github.com/ProjAnvil/LadyM/releases

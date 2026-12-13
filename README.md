@@ -25,6 +25,16 @@ code indexer, and LadyM keeps what source cannot tell you, attached to code enti
 
 ---
 
+## What's New in 0.11.0
+
+**Breaking:** LadyM does memory only. The code indexer is removed from both editions and from
+every front-end — CLI, HTTP, MCP, LangGraph, the clients and the console — and with it the
+tree-sitter dependency, which makes the linux/amd64 binary 25.66 MB smaller. Symbols,
+callers and imports belong to a code indexer; LadyM keeps what source cannot tell you,
+attached to code entities by key ([memory about code](#memory-about-code)). Read the
+[release notes](docs/releases/v0.11.0.md) and the [changelog](CHANGELOG.md) before
+upgrading: opening a database deletes the memories that earlier indexes wrote.
+
 ## What's New in 0.10.0
 
 Evidence-backed memory, source-grounded navigation, bounded maintenance and
@@ -32,7 +42,7 @@ reversible embedding migration are now available. Read the
 [release notes](docs/releases/v0.10.0.md) and [changelog](CHANGELOG.md), especially
 the legacy-vector adoption, custom Store interface and rollback guidance.
 
-The current patch release is 0.10.1: a langchain-golang dependency update with no
+The last patch of the 0.10 line is 0.10.1: a langchain-golang dependency update with no
 engine changes. See the [0.10.1 release notes](docs/releases/v0.10.1.md), including
 the `max_completion_tokens` note for OpenAI-compatible backends.
 
